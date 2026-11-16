@@ -74,7 +74,9 @@ if (-not $Claude) {
 if ($Plugins) {
   Write-Host 'Plugin ponytail'
   if (Get-Command claude -ErrorAction SilentlyContinue) {
-    claude plugin install ponytail --marketplace DietrichGebert/ponytail
+    # Two-step form works on older CLI versions. A failed marketplace add is ignored: it may have been added earlier.
+    claude plugin marketplace add DietrichGebert/ponytail
+    claude plugin install ponytail@ponytail
     if ($LASTEXITCODE -ne 0) { Write-Warning 'not installed: install it inside a Claude Code session, see README' }
   } else {
     Write-Warning 'claude CLI not found: install the plugin inside a Claude Code session, see README'
