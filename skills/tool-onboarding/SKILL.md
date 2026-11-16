@@ -51,5 +51,5 @@ description: >-
 
 | Инструмент | Зачем | Установка |
 |---|---|---|
-| Плагин `ponytail` | Удерживает агента от лишнего кода | `claude plugin install ponytail --marketplace DietrichGebert/ponytail` или в сессии `/plugin marketplace add DietrichGebert/ponytail`, затем `/plugin install ponytail@ponytail` |
+| Плагин `ponytail` | Удерживает агента от лишнего кода | `claude plugin marketplace add DietrichGebert/ponytail`, затем `claude plugin install ponytail@ponytail`; или в сессии `/plugin marketplace add DietrichGebert/ponytail` и `/plugin install ponytail@ponytail` |
 | Скиллы `agent-rules` | Общие правила владельца | Скрипт установки репозитория `agent-rules` |

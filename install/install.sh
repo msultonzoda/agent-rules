@@ -81,7 +81,9 @@ fi
 if [ "$PLUGINS" -eq 1 ]; then
   echo "Плагин ponytail"
   if command -v claude >/dev/null 2>&1; then
-    claude plugin install ponytail --marketplace DietrichGebert/ponytail \
+    # Двухшаговая форма работает и на старых версиях CLI. Ошибку добавления маркетплейса игнорируем: он мог быть добавлен раньше.
+    claude plugin marketplace add DietrichGebert/ponytail || true
+    claude plugin install ponytail@ponytail \
       || echo "  не установлен: поставьте в сессии Claude Code командами из README" >&2
   else
     echo "  CLI claude не найден: поставьте плагин в сессии Claude Code командами из README" >&2

@@ -43,7 +43,7 @@ git clone https://github.com/msultonzoda/agent-rules ~/agent-rules
 bash ~/agent-rules/install/install.sh --plugins
 ```
 
-Ключ `-Plugins` или `--plugins` ставит плагин `ponytail` командой `claude plugin install ponytail --marketplace DietrichGebert/ponytail` (нужен Claude Code v2.1.292 или новее). Если команда не прошла, поставьте его в сессии Claude Code:
+Ключ `-Plugins` или `--plugins` ставит плагин `ponytail` двумя командами CLI: `claude plugin marketplace add DietrichGebert/ponytail`, затем `claude plugin install ponytail@ponytail`. Если они не прошли, выполните то же в сессии Claude Code:
 
 ```text
 /plugin marketplace add DietrichGebert/ponytail
@@ -52,6 +52,8 @@ bash ~/agent-rules/install/install.sh --plugins
 ```text
 /plugin install ponytail@ponytail
 ```
+
+Проверка: `claude plugin list` показывает `ponytail`.
 
 ## Обновление
 
