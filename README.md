@@ -1,0 +1,85 @@
+# agent-rules
+
+Общие правила и скиллы для агентов во всех проектах владельца: Claude Code, Codex, Antigravity. Один источник правды: проекты ссылаются сюда и описывают только своё.
+
+## Что внутри
+
+| Путь | Что там |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | Общие правила. Загружаются в каждую сессию, поэтому короткие |
+| [`skills/`](skills/) | Скиллы: подробности, которые загружаются только по задаче |
+| [`templates/`](templates/) | Каркас документации нового проекта: `AGENTS.md`, `CLAUDE.md`, индекс `docs/README.md` |
+| [`install/`](install/) | Установка на компьютер и в облачное окружение |
+
+Скиллы: `docs-authoring`, `code-review`, `logging`, `tool-onboarding`, `test-driven-development`, `systematic-debugging`, `brainstorm`, `system-design`, `writing-plans`, `multi-agent-orchestration`. Когда какой открывать — таблица в конце [`AGENTS.md`](AGENTS.md).
+
+## Куда ставится
+
+| Агент | Правила | Скиллы |
+|---|---|---|
+| Claude Code | строка импорта в `~/.claude/CLAUDE.md` | ссылки в `~/.claude/skills/` |
+| Codex | блок в `~/.codex/AGENTS.md` | ссылки в `~/.agents/skills/` |
+| Antigravity | блок в `~/.gemini/GEMINI.md` | ссылки в `~/.agents/skills/` |
+
+Установщик меняет только свой блок между метками `agent-rules:begin` и `agent-rules:end`. Остальное содержимое этих файлов остаётся. Каталог скилла с тем же именем, созданный вами, не трогается.
+
+Пути для Codex и Antigravity взяты из их документации и сторонних руководств на 2026-11-16 и на реальной установке не проверялись. Если агент не видит правил, проверьте путь в его текущей документации.
+
+## Установка
+
+Репозиторий клонируется один раз в домашний каталог, рядом с проектами или где удобно.
+
+Windows:
+
+```powershell
+git clone https://github.com/msultonzoda/agent-rules $HOME\agent-rules
+powershell -ExecutionPolicy Bypass -File $HOME\agent-rules\install\install.ps1 -Plugins
+```
+
+Linux и macOS:
+
+```bash
+git clone https://github.com/msultonzoda/agent-rules ~/agent-rules
+bash ~/agent-rules/install/install.sh --plugins
+```
+
+Ключ `-Plugins` или `--plugins` ставит плагин `ponytail` командой `claude plugin install ponytail --marketplace DietrichGebert/ponytail` (нужен Claude Code v2.1.292 или новее). Если команда не прошла, поставьте его в сессии Claude Code:
+
+```text
+/plugin marketplace add DietrichGebert/ponytail
+```
+
+```text
+/plugin install ponytail@ponytail
+```
+
+## Обновление
+
+```bash
+git -C ~/agent-rules pull
+```
+
+Для Claude Code этого достаточно: правила читаются из клона. Для Codex и Antigravity текст копируется, поэтому после обновления запустите установщик ещё раз. Новые скиллы тоже подключаются повторным запуском.
+
+## Облачные сессии Claude Code
+
+Облачная сессия не читает ваш `~/.claude`. Чтобы правила работали и там:
+
+1. В настройках облачного окружения добавьте `msultonzoda/agent-rules` в список репозиториев.
+2. В скрипт настройки окружения добавьте строку:
+
+```bash
+if [ -d agent-rules ]; then bash agent-rules/install/install.sh --claude; fi
+```
+
+Плагины в облачной сессии не загружаются из настроек репозитория. Скиллы, включённые на claude.ai, облачные сессии подхватывают сами.
+
+## Как проект использует эти правила
+
+- В начале `AGENTS.md` проекта одна строка: общие правила лежат в `msultonzoda/agent-rules`, а при их отсутствии в контексте нужно прочитать `../agent-rules/AGENTS.md`.
+- Правила, которые уже есть здесь, в проект не копируются. Проект пишет только своё и то, что ужесточает общее.
+- Если проект отменяет общее правило, он пишет это явно.
+
+## Как менять правила
+
+Правка идёт отдельной веткой и PR, как в любом проекте. `AGENTS.md` держится коротким: подробности уходят в скилл, а в `AGENTS.md` остаётся одна строка со ссылкой на него.
