@@ -108,6 +108,20 @@ test('голова сдвинулась во время проверки — о�
   assert.ok(!calls.some((c) => c.startsWith('pr merge')));
 });
 
+test('база сдвинулась во время проверки — отказ, слияния нет', () => {
+  const s = setup();
+  const { deps, calls } = fakeGh(s, openPr(s.head));
+  const other = path.join(s.root, 'other');
+  const run = () => {
+    execFileSync('git', ['clone', '-q', s.origin, other]);
+    git(other, 'commit', '-q', '--allow-empty', '-m', 'соседний PR слит');
+    git(other, 'push', '-q', 'origin', 'HEAD:main');
+    return 0;
+  };
+  assert.throws(() => gate({ pr: '1', dryRun: false, check: 'x' }, { ...deps, run }, s.work), /сдвинулась во время проверки/);
+  assert.ok(!calls.some((c) => c.startsWith('pr merge')));
+});
+
 test('база не основная ветка и черновик — отказ', () => {
   const s = setup();
   const { deps } = fakeGh(s, () => ({ ...openPr(s.head)(), baseRefName: 'release' }));
