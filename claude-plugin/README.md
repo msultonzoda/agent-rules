@@ -1,0 +1,31 @@
+# Плагин agent-rules для Claude Code
+
+Механизмы общих правил: то, что правила требуют, а хуки и команды проверяют. Скиллы в плагин не входят: они ставятся ссылками скриптом установки (`../install/`), потому что нужны и Codex с Antigravity.
+
+| Путь | Что | Правило |
+|---|---|---|
+| `hooks/block-main-writes.mjs` | Не даёт `commit`, `merge`, `cherry-pick`, `revert`, `am` на `main`/`master` и `push` в них; `pull`, `reset` и `rebase` не трогает | `AGENTS.md` §9 |
+| `hooks/require-model.mjs` | Не даёт запустить подагента или сессию без явной `model` | `multi-agent-orchestration` §5 |
+| `agents/pr-reviewer.md` | Независимый ревьюер с чистым контекстом | `code-review`, `AGENTS.md` §2 п.5 |
+| `commands/review-pr.md` | `/agent-rules:review-pr` — ревью ветки или PR | `code-review` |
+| `commands/triage.md` | `/agent-rules:triage` — приёмная: входящее в issues | `writing-plans` |
+| `commands/autonomous.md` | `/agent-rules:autonomous` — автономный режим штаба | `multi-agent-orchestration` |
+
+У проекта может быть свой агент или команда с тем же именем: тогда работает проектная, а плагинная доступна с префиксом `agent-rules:`. Особенности проекта пишутся в его `AGENTS.md`, а не копией файла плагина.
+
+Установка: скрипт `../install/` с ключом `-Plugins` или `--plugins` (маркетплейс — локальный клон). Без клона, в сессии Claude Code:
+
+```text
+/plugin marketplace add msultonzoda/agent-rules
+```
+
+```text
+/plugin install agent-rules@agent-rules
+```
+
+Проверка хуков:
+
+```bash
+node claude-plugin/hooks/block-main-writes.test.mjs
+node claude-plugin/hooks/require-model.test.mjs
+```
