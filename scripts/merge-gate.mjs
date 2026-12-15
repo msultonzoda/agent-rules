@@ -2,7 +2,7 @@
 /**
  * Гейт слияния PR (multi-agent-orchestration §3.1): проверка по дереву «PR + свежая база», затем слияние.
  *
- *   node merge-gate.mjs <номер PR> [--dry-run] -- <команда проверки>
+ *   npx -y -p github:msultonzoda/agent-rules#<тег> merge-gate <номер PR> [--dry-run] -- <команда проверки>
  *
  * Запускается из каталога репозитория проекта. Порядок:
  *   1. PR открыт, не черновик, база — основная ветка репозитория.
@@ -31,7 +31,7 @@ export function parseArgs(argv) {
   const head = sep < 0 ? argv : argv.slice(0, sep);
   const check = sep < 0 ? '' : argv.slice(sep + 1).join(' ').trim();
   const pr = head.find((a) => /^#?\d+$/.test(a));
-  if (!pr || !check) throw new GateError('использование: merge-gate.mjs <номер PR> [--dry-run] -- <команда проверки>', 2);
+  if (!pr || !check) throw new GateError('использование: merge-gate <номер PR> [--dry-run] -- <команда проверки>', 2);
   return { pr: pr.replace('#', ''), dryRun: head.includes('--dry-run'), check };
 }
 
@@ -105,7 +105,8 @@ export function gate({ pr, dryRun, check }, deps = realDeps, cwd = process.cwd()
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// realpath: npm запускает скрипт через ссылку в node_modules/.bin, а import.meta.url — настоящий путь.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     process.exitCode = gate(parseArgs(process.argv.slice(2)));
   } catch (err) {

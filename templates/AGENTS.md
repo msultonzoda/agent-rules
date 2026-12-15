@@ -1,6 +1,6 @@
 # <Проект>: роутер для агентов
 
-<Одно-два предложения: что это и для кого.> Общие правила владельца — репозиторий `msultonzoda/agent-rules`; здесь только правила этого проекта. Если общих правил нет в контексте, прочитай `../agent-rules/AGENTS.md`.
+<Одно-два предложения: что это и для кого.> Общие правила владельца — репозиторий `msultonzoda/agent-rules`; здесь только правила этого проекта. Если общих правил нет в контексте, прочитай `~/agent-rules/AGENTS.md`, а без клона — `gh api repos/msultonzoda/agent-rules/contents/AGENTS.md?ref=<тег> -H "Accept: application/vnd.github.raw"`.
 
 ## Читать на старте
 
@@ -34,7 +34,7 @@
 ```bash
 <команда тестов>
 <команда линтера и типов>
-node ../agent-rules/scripts/docs-check.mjs
+npx -y -p github:msultonzoda/agent-rules#<тег> docs-check
 ```
 
-Слияние PR: `node ../agent-rules/scripts/merge-gate.mjs <N> -- "<команды выше одной строкой>"`.
+Слияние PR: `npx -y -p github:msultonzoda/agent-rules#<тег> merge-gate <N> -- "<команды выше одной строкой>"`. Версия `agent-rules` проекта — `<тег>`, обновляется отдельным PR.

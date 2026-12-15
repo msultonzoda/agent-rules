@@ -2,9 +2,11 @@
 /**
  * Автопроверки документации по скиллу docs-authoring. Запускается из корня проекта:
  *
- *   node <agent-rules>/scripts/docs-check.mjs                    проверить; новые нарушения → код 1
- *   node <agent-rules>/scripts/docs-check.mjs --update-baseline  записать текущие нарушения в базовую линию
- *   node <agent-rules>/scripts/docs-check.mjs --all              показать и старые нарушения (из базовой линии)
+ *   docs-check                    проверить; новые нарушения → код 1
+ *   docs-check --update-baseline  записать текущие нарушения в базовую линию
+ *   docs-check --all              показать и старые нарушения (из базовой линии)
+ *
+ * docs-check = npx -y -p github:msultonzoda/agent-rules#<тег> docs-check (scripts/README.md).
  *
  * Коды выхода: 0 — новых нарушений нет; 1 — есть новые нарушения; 2 — ошибка запуска.
  * Режим «храповика»: нарушения из docs/.docs-check-baseline.json не блокируют, новые блокируют.
@@ -200,13 +202,14 @@ function main(argv) {
   const show = all ? violations : fresh;
   for (const x of show.slice(0, 40)) console.log(`  ${x.file}${x.line ? `:${x.line}` : ''}  [${x.rule}] ${x.msg}`);
   if (show.length > 40) console.log(`  … ещё ${show.length - 40}`);
-  if (fixed.length) console.log(`  исправлено ${fixed.length} из базовой линии — сожмите: docs-check.mjs --update-baseline`);
+  if (fixed.length) console.log(`  исправлено ${fixed.length} из базовой линии — сожмите: docs-check --update-baseline`);
   for (const w of warnings) console.log(`  предупреждение: ${w}`);
   if (stale.length) console.log(`  задачи старше ${STALE_TASK_DAYS} дней (кандидаты на удаление):\n    ${stale.join('\n    ')}`);
   return fresh.length ? 1 : 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// realpath: npm запускает скрипт через ссылку в node_modules/.bin, а import.meta.url — настоящий путь.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (err) {
