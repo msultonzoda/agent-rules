@@ -4,7 +4,7 @@
 
 | Путь | Что | Правило |
 |---|---|---|
-| `hooks/block-main-writes.mjs` | Не даёт `commit`, `merge`, `cherry-pick`, `revert`, `am` на `main`/`master` и `push` в них; `pull`, `reset` и `rebase` не трогает | `AGENTS.md` §9 |
+| `hooks/block-main-writes.mjs` | В Bash и PowerShell: `commit`, `merge` (кроме `--ff-only`), `cherry-pick`, `revert`, `am` на `main`/`master`; `push` в них, `push --all`/`--mirror`, `branch -f`, `update-ref`; голый `gh pr merge` (слияние — через `merge-gate`). Каталог и ветка считаются по шагам команды (`cd`, `pushd`, `Set-Location`, `git -C`, `switch`). Не трогает `pull`, `reset`, `rebase`, `fetch origin main:main`, пуш тегов | `AGENTS.md` §9 |
 | `hooks/require-model.mjs` | Не даёт запустить подагента или сессию без явной `model` | `multi-agent-orchestration` §5 |
 | `agents/pr-reviewer.md` | Независимый ревьюер с чистым контекстом | `code-review`, `AGENTS.md` §2 п.5 |
 | `commands/review-pr.md` | `/agent-rules:review-pr` — ревью ветки или PR | `code-review` |
