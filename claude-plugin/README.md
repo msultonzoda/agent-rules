@@ -4,7 +4,7 @@
 
 | Путь | Что | Правило |
 |---|---|---|
-| `hooks/block-main-writes.mjs` | Не даёт коммитить и пушить в `main`/`master` | `AGENTS.md` §9 |
+| `hooks/block-main-writes.mjs` | Не даёт `commit`, `merge`, `cherry-pick`, `revert`, `am` на `main`/`master` и `push` в них; `pull`, `reset` и `rebase` не трогает | `AGENTS.md` §9 |
 | `hooks/require-model.mjs` | Не даёт запустить подагента или сессию без явной `model` | `multi-agent-orchestration` §5 |
 | `agents/pr-reviewer.md` | Независимый ревьюер с чистым контекстом | `code-review`, `AGENTS.md` §2 п.5 |
 | `commands/review-pr.md` | `/agent-rules:review-pr` — ревью ветки или PR | `code-review` |
@@ -16,7 +16,11 @@
 Установка: скрипт `../install/` с ключом `-Plugins` или `--plugins` (маркетплейс — локальный клон). Без клона, в сессии Claude Code:
 
 ```text
-/plugin install agent-rules --marketplace msultonzoda/agent-rules
+/plugin marketplace add msultonzoda/agent-rules
+```
+
+```text
+/plugin install agent-rules@agent-rules
 ```
 
 Проверка хуков:

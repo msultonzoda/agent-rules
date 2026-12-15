@@ -72,6 +72,8 @@ if (-not $Claude) {
 }
 
 if ($Plugins) {
+  # A repeated marketplace add fails harmlessly; with PSNativeCommandUseErrorActionPreference it must not stop the script.
+  $ErrorActionPreference = 'Continue'
   Write-Host 'Plugins agent-rules and ponytail'
   if (Get-Command claude -ErrorAction SilentlyContinue) {
     # The agent-rules marketplace is this clone: the plugin updates with git pull.
