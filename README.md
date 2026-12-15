@@ -81,6 +81,12 @@ git -C ~/agent-rules pull
 if [ -d agent-rules ]; then bash agent-rules/install/install.sh --claude; fi
 ```
 
+Репозиторий приватный, поэтому `npx -p github:msultonzoda/agent-rules#<тег>` в облаке и CI скачивает его только с токеном, у которого есть чтение этого репозитория. Строка для скрипта настройки или шага CI (токен — из секретов окружения, не в коде):
+
+```bash
+git config --global url."https://x-access-token:${AGENT_RULES_TOKEN}@github.com/msultonzoda/agent-rules".insteadOf "https://github.com/msultonzoda/agent-rules"
+```
+
 Плагины в облачной сессии не загружаются из настроек репозитория. Скиллы, включённые на claude.ai, облачные сессии подхватывают сами.
 
 ## Как проект использует эти правила
