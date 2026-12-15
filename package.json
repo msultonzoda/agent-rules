@@ -3,10 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "description": "Общие правила, скиллы и проверки для агентов во всех проектах владельца",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "bin": {
     "docs-check": "scripts/docs-check.mjs",
-    "merge-gate": "scripts/merge-gate.mjs"
+    "merge-gate": "scripts/merge-gate.mjs",
+    "remote-run": "scripts/remote-run.mjs"
   },
   "scripts": {
     "test": "node scripts/docs-check.mjs && node --test scripts/*.test.mjs && node claude-plugin/hooks/block-main-writes.test.mjs && node claude-plugin/hooks/require-model.test.mjs"

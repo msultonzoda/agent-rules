@@ -98,5 +98,6 @@
 | `system-design` | Выбор технологий, модель данных, API |
 | `writing-plans` | План работ или ТЗ для агента |
 | `multi-agent-orchestration` | Передаёшь работу агенту или субагенту, запускаешь или убираешь сессии, принимаешь работу |
+| `remote-runner` | Тяжёлое задание (локальный CI, сборка, нагрузочный прогон) и у владельца есть стенд |
 
 Если среда не подгружает скиллы сама, открой `SKILL.md` по пути установки: `~/.claude/skills/<имя>/` или `~/.agents/skills/<имя>/`, либо прочитай его из репозитория: `gh api repos/msultonzoda/agent-rules/contents/skills/<имя>/SKILL.md -H "Accept: application/vnd.github.raw"`.
