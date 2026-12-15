@@ -1,17 +1,19 @@
 # Общие скрипты
 
-Скрипты запускаются из корня проекта по пути к клону `agent-rules`: так у всех проектов одна версия, без копий. Нужен Node.js 20+; `merge-gate` нужен ещё `gh`.
+Проект запускает скрипты из GitHub через `npx` с тегом версии, без клона и без копий: так команда одинакова на любой машине, в облачной сессии и в CI. Нужны Node.js 20+ и доступ git к репозиторию (он приватный: на своей машине хватает обычных учётных данных git, в облаке и CI — токен); `merge-gate` нужен ещё `gh`.
 
-| Скрипт | Что делает | Правило |
+| Команда | Что делает | Правило |
 |---|---|---|
-| `docs-check.mjs` | Индекс, шапки, битые ссылки и пути к коду, ссылки на скиллы; храповик по `docs/.docs-check-baseline.json` | `docs-authoring` |
-| `merge-gate.mjs` | Проверка по дереву «PR + свежая база» во временном worktree, затем слияние с `--match-head-commit` | `multi-agent-orchestration` §3.1 |
+| `docs-check` | Индекс, шапки, битые ссылки и пути к коду, ссылки на скиллы; храповик по `docs/.docs-check-baseline.json` | `docs-authoring` |
+| `merge-gate` | Проверка по дереву «PR + свежая база» во временном worktree, затем слияние с `--match-head-commit` | `multi-agent-orchestration` §3.1 |
 
 ```bash
-node ../agent-rules/scripts/docs-check.mjs                      # новые нарушения → код 1
-node ../agent-rules/scripts/merge-gate.mjs 123 --dry-run -- npm test
-node ../agent-rules/scripts/merge-gate.mjs 123 -- "go vet ./... && go test ./..."
+npx -y -p github:msultonzoda/agent-rules#v2026.12.15 docs-check                 # новые нарушения → код 1
+npx -y -p github:msultonzoda/agent-rules#v2026.12.15 merge-gate 123 --dry-run -- npm test
+npx -y -p github:msultonzoda/agent-rules#v2026.12.15 merge-gate 123 -- "go vet ./... && go test ./..."
 ```
+
+Тег берётся из `AGENTS.md` проекта; обновить версию — поменять тег там отдельным PR (README репозитория, «Версии»). Из клона то же самое: `node <клон>/scripts/docs-check.mjs`.
 
 Команду проверки для `merge-gate` проект называет в своём `AGENTS.md` («Команды проверки»). Она выполняется во временном worktree без `node_modules` и прочих игнорируемых файлов: если проверке нужна установка зависимостей, она входит в команду. Временный worktree удаляется `git worktree remove --force`, поэтому команда не должна создавать в нём junction или символические ссылки на внешние каталоги.
 
@@ -19,4 +21,4 @@ node ../agent-rules/scripts/merge-gate.mjs 123 -- "go vet ./... && go test ./...
 
 Если основная ветка сдвинулась за время проверки, гейт не сливает и просит запустить его заново: проверенное дерево уже не то, что получится после слияния.
 
-Тесты: `node --test scripts/*.test.mjs`.
+Тесты всего репозитория: `npm test`.

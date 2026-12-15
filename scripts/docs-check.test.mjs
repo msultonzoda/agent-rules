@@ -52,3 +52,15 @@ test('храповик: базовая линия гасит старые нар
   fs.writeFileSync(path.join(root, 'docs/new.md'), `# Новое\n\n${HEAD}`);
   assert.equal(run(), 1);
 });
+
+test('запуск через ссылку, как из node_modules/.bin, выполняет проверку', (t) => {
+  const root = project({ ...clean, 'docs/lost.md': '# Без шапки\n' });
+  const link = path.join(root, 'bin-docs-check.mjs');
+  try {
+    fs.symlinkSync(script, link, 'file');
+  } catch (err) {
+    if (err.code === 'EPERM') return t.skip('нет права создавать ссылки (Windows без режима разработчика)');
+    throw err;
+  }
+  assert.equal(spawnSync('node', [link], { cwd: root }).status, 1);
+});
