@@ -1,0 +1,14 @@
+{
+  "name": "agent-rules",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Общие правила, скиллы и проверки для агентов во всех проектах владельца",
+  "engines": { "node": ">=20" },
+  "bin": {
+    "docs-check": "scripts/docs-check.mjs",
+    "merge-gate": "scripts/merge-gate.mjs"
+  },
+  "scripts": {
+    "test": "node --test scripts/*.test.mjs && node claude-plugin/hooks/block-main-writes.test.mjs && node claude-plugin/hooks/require-model.test.mjs"
+  }
+}
