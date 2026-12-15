@@ -18,6 +18,7 @@ if (exempt || (typeof tool.model === 'string' && tool.model.trim())) process.exi
 
 process.stderr.write(
   'Заблокировано: запуск без явной модели унаследует модель штаба. ' +
-    'Укажи model (например, haiku для исполнителя) по multi-agent-orchestration §5.\n',
+    'Укажи model в самом вызове (например, haiku для исполнителя) по multi-agent-orchestration §5; ' +
+    'model во frontmatter агента не считается.\n',
 );
 process.exit(2);

@@ -1,7 +1,7 @@
 // PreToolUse(Bash): не даёт коммитить и пушить в master/main напрямую.
 // Правило agent-rules §9: любая правка идёт отдельной веткой и PR.
 // Вход — JSON хука на stdin; отказ — код 2 и пояснение в stderr.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const PROTECTED = new Set(['master', 'main']);
@@ -22,6 +22,10 @@ function currentBranch(dir) {
   } catch {
     return null;
   }
+}
+
+function hasCommits(dir) {
+  return spawnSync('git', ['-C', dir, 'rev-parse', '-q', '--verify', 'HEAD'], { stdio: 'ignore' }).status === 0;
 }
 
 // Каталог, в котором реально сработает git: последний `cd X` или `git -C X` в команде.
@@ -55,12 +59,18 @@ if (verbs.length === 0) process.exit(0);
 
 // Отправка в защищённую ветку по явному refspec, откуда бы ни пушили.
 if (verbs.includes('push')) {
-  const pushesProtected = /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:[:\s])(?:refs\/heads\/)?(master|main)\b/.test(command);
+  // `+main`, `"main"`, `HEAD:main`, `refs/heads/main`; но не `main-fix` и не `main.x`.
+  const pushesProtected = /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:[:\s+"'])(?:refs\/heads\/)?(master|main)(?![\w./-])/.test(command);
   if (pushesProtected) deny('Заблокировано: push в master/main. Прямые пуши в основную ветку запрещены (agent-rules §9).');
 }
 
-const branch = currentBranch(effectiveDir(command, input.cwd ?? process.cwd()));
-if (branch && PROTECTED.has(branch)) {
+const dir = effectiveDir(command, input.cwd ?? process.cwd());
+// Переход на основную ветку в той же команде: `git switch main && git commit`.
+const switchesToProtected = /\bgit\s+(?:switch|checkout)\s+(?:-[^\s]+\s+)*(master|main)(?![\w./-])/.test(command);
+const branch = switchesToProtected ? 'main или master' : currentBranch(dir);
+// Первый коммит нового репозитория на main разрешён: веток ещё нет.
+if (!switchesToProtected && branch && PROTECTED.has(branch) && !hasCommits(dir)) process.exit(0);
+if (branch && (switchesToProtected || PROTECTED.has(branch))) {
   deny(`Заблокировано: git ${verbs.find((v) => v !== 'push') ?? 'push'} на ветке ${branch}. Прямые коммиты в основную ветку запрещены (agent-rules §9).`);
 }
 process.exit(0);
