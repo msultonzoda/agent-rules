@@ -9,7 +9,7 @@
  * Стенд — запись в ~/.agent-rules/runners.json (или файл из AGENT_RULES_RUNNERS):
  *   { "<стенд>": { "hosts": ["<ssh-алиас>", "<запасной алиас>"], "root": "<корень заданий на стенде>", "start": "<команда запуска диспетчера>" } }
  * Адрес и VPN живут в ~/.ssh/config под алиасами; первый отвечающий алиас из hosts и используется.
- * Коды выхода: код задания; 124 — задание не закончилось к сроку (повтори wait); 2 — ошибка запуска.
+ * Коды выхода: код задания; 75 — задание ещё идёт (повтори wait); 2 — ошибка запуска или результат не получен.
  */
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -44,19 +44,20 @@ function pickHost(runner, deps) {
   return host;
 }
 
-export function runScript(id, sha, command) {
+export const PENDING = 75; // EX_TEMPFAIL: задание ещё идёт; 124 занят у timeout
+const ID = /^\d{14}-[0-9a-f]{6}$/;
+
+// Конверт задания; команда владельца — отдельным cmd.sh, чтобы её exit, set -e и set -u не мешали уборке.
+export function runScript(id, sha) {
   return [
     '#!/usr/bin/env bash',
-    'set -u',
     'JOB="$(cd "$(dirname "$0")" && pwd)"',
     `WORK="\${AGENT_JOBS_WORK:-$HOME/agent-jobs-work}/${id}"`,
-    'rm -rf "$WORK" && mkdir -p "$WORK" "$JOB/out"',
+    'trap \'cd / && rm -rf "$WORK"\' EXIT',
+    'rm -rf "$WORK" && mkdir -p "$WORK" "$JOB/out" || exit 97',
     `git clone -q "$JOB/src.bundle" "$WORK" && cd "$WORK" && git checkout -q ${sha} || exit 97`,
     'export JOB_OUT="$JOB/out"',
-    command,
-    'code=$?',
-    'cd / && rm -rf "$WORK"',
-    'exit $code',
+    'bash "$JOB/cmd.sh"',
     '',
   ].join('\n');
 }
@@ -75,19 +76,26 @@ export function start(name, command, deps = realDeps, cwd = process.cwd()) {
     fs.mkdirSync(job);
     // shortcut: полный bundle на каждое задание (atlas ~56 МБ); при медленном канале — инкрементальный от коммита на стенде.
     if (deps.git(['bundle', 'create', '-q', path.join(job, 'src.bundle'), 'HEAD'], cwd).status !== 0) throw new RunError('git bundle не создан');
-    fs.writeFileSync(path.join(job, 'run.sh'), runScript(id, sha, command));
-    fs.writeFileSync(path.join(job, 'queued'), '');
+    fs.writeFileSync(path.join(job, 'run.sh'), runScript(id, sha));
+    fs.writeFileSync(path.join(job, 'cmd.sh'), `${command}\n`);
+    fs.writeFileSync(path.join(parent, 'queued'), '');
+    const remote = `${host}:${runner.root}/jobs/${id}`;
     if (deps.scp(['-r', id, `${host}:${runner.root}/jobs/`], parent) !== 0) throw new RunError(`не скопировал задание на ${host}:${runner.root}/jobs/`);
+    // Метка очереди — последней, когда задание скопировано целиком: диспетчер не возьмёт полузаписанное.
+    if (deps.scp(['queued', `${remote}/queued`], parent) !== 0) throw new RunError(`задание ${id} скопировано, но не поставлено в очередь`);
   } finally {
     fs.rmSync(parent, { recursive: true, force: true });
   }
-  if (deps.ssh(host, runner.start) !== 0) throw new RunError(`команда запуска на ${host} вернула ошибку: ${runner.start}`);
   deps.log(`задание ${id} на ${host}, коммит ${sha.slice(0, 9)}`);
+  if (deps.ssh(host, runner.start) !== 0) {
+    throw new RunError(`задание ${id} в очереди, но запуск диспетчера на ${host} не удался (${runner.start}); оно пойдёт при следующем start`);
+  }
   return id;
 }
 
-/** Ждёт задание; возвращает код задания или 124. Журнал и out/ кладёт в <tmp>/remote-run/<id>/. */
+/** Ждёт задание; возвращает код задания или PENDING. Журнал и out/ кладёт в <tmp>/remote-run/<id>/. */
 export function wait(name, id, timeoutMin, deps = realDeps) {
+  if (!ID.test(id)) throw new RunError(`неверный id задания: ${id}`);
   const runner = loadRunner(name);
   const host = pickHost(runner, deps);
   const local = path.join(os.tmpdir(), 'remote-run', id);
@@ -98,18 +106,27 @@ export function wait(name, id, timeoutMin, deps = realDeps) {
     fs.rmSync(path.join(local, 'exit'), { force: true });
     if (deps.scp([`${remote}/exit`, '.'], local) === 0) break;
     if (Date.now() >= deadline) {
-      deps.log(`задание ${id} ещё идёт; повтори: remote-run wait ${name} ${id}`);
-      return 124;
+      deps.log(`задание ${id} ещё идёт (код ${PENDING}); повтори: remote-run wait ${name} ${id}`);
+      return PENDING;
     }
     deps.sleep(deps.pollMs);
   }
-  const code = Number(fs.readFileSync(path.join(local, 'exit'), 'utf8').trim());
-  deps.scp([`${remote}/log`, '.'], local);
-  deps.scp(['-r', `${remote}/out`, '.'], local);
-  const log = fs.existsSync(path.join(local, 'log')) ? fs.readFileSync(path.join(local, 'log'), 'utf8').trimEnd().split('\n') : [];
-  console.log(log.slice(-40).join('\n'));
+  const raw = fs.readFileSync(path.join(local, 'exit'), 'utf8').trim();
+  if (!/^\d+$/.test(raw)) {
+    deps.log(`задание ${id}: файл exit испорчен («${raw}»), результат неизвестен`);
+    return 2;
+  }
+  const code = Number(raw);
+  // Без журнала и out/ результат не доказан: успех превращается в ошибку получения.
+  const fetchOk = [[`${remote}/log`, '.'], ['-r', `${remote}/out`, '.']].every((args) => deps.scp(args, local) === 0 || deps.scp(args, local) === 0);
+  const logFile = path.join(local, 'log');
+  if (fs.existsSync(logFile)) console.log(fs.readFileSync(logFile, 'utf8').trimEnd().split('\n').slice(-40).join('\n'));
+  if (!fetchOk) {
+    deps.log(`задание ${id} завершилось с кодом ${code}, но журнал или out/ не забраны с ${host}`);
+    return code || 2;
+  }
   deps.log(`задание ${id} завершилось с кодом ${code}; журнал и out/: ${local}`);
-  return Number.isInteger(code) ? code : 2;
+  return code;
 }
 
 export function main(argv, deps = realDeps) {

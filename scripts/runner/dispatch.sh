@@ -2,16 +2,34 @@
 # Диспетчер заданий на стенде (skills/remote-runner). Лежит в корне заданий стенда рядом с jobs/.
 # Запускается командой start из профиля стенда; выполняет задания с меткой queued по одному.
 # Задание: jobs/<id>/run.sh → jobs/<id>/log, затем jobs/<id>/exit с кодом выхода (пишется последним).
-set -u
+# Задание дольше JOB_TIMEOUT (по умолчанию 4h) прерывается с кодом 124.
 JOBS="${1:-$(cd "$(dirname "$0")" && pwd)/jobs}"
-# Один диспетчер за раз: повторный запуск, пока идёт задание, просто выходит.
-mkdir "$JOBS/.lock" 2>/dev/null || exit 0
-trap 'rmdir "$JOBS/.lock"' EXIT
-while :; do
-  next=$(ls -1d "$JOBS"/*/queued 2>/dev/null | sort | head -1)
-  [ -z "$next" ] && break
-  job=$(dirname "$next")
-  rm -f "$next"
-  bash "$job/run.sh" > "$job/log" 2>&1
-  echo $? > "$job/exit.tmp" && mv "$job/exit.tmp" "$job/exit"
+LOCK="$JOBS/.lock"
+[ -d "$JOBS" ] || { echo "dispatch: нет каталога заданий $JOBS" >&2; exit 2; }
+
+# Блокировка с pid: после перезагрузки или убитого диспетчера чужой мёртвый lock снимается.
+lock() {
+  mkdir "$LOCK" 2>/dev/null && { echo $$ > "$LOCK/pid"; return 0; }
+  pid=$(cat "$LOCK/pid" 2>/dev/null)
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then return 1; fi
+  rm -rf "$LOCK" && mkdir "$LOCK" 2>/dev/null && { echo $$ > "$LOCK/pid"; return 0; }
+  return 1
+}
+next() {
+  for q in "$JOBS"/*/queued; do [ -e "$q" ] && { echo "$q"; return; }; done
+}
+
+while lock; do
+  trap 'rm -rf "$LOCK"' EXIT
+  while q=$(next) && [ -n "$q" ]; do
+    job=$(dirname "$q")
+    rm -f "$q"
+    timeout "${JOB_TIMEOUT:-4h}" bash "$job/run.sh" > "$job/log" 2>&1
+    echo $? > "$job/exit.tmp" && mv "$job/exit.tmp" "$job/exit"
+  done
+  rm -rf "$LOCK"
+  trap - EXIT
+  # Задание могло прийти, пока lock ещё держался, а его диспетчер вышел: проверить ещё раз.
+  [ -n "$(next)" ] || break
 done
+exit 0
