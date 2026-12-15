@@ -34,5 +34,7 @@
 ```bash
 <команда тестов>
 <команда линтера и типов>
-<проверка документации>
+node ../agent-rules/scripts/docs-check.mjs
 ```
+
+Слияние PR: `node ../agent-rules/scripts/merge-gate.mjs <N> -- "<команды выше одной строкой>"`.
