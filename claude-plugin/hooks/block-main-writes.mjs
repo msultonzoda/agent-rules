@@ -4,7 +4,7 @@
 //
 // Команда разбирается по шагам (`;`, `&&`, `||`, `|`, перевод строки) с учётом `cd`, `pushd`,
 // `Set-Location` и `git -C`: для каждой git-команды известен каталог и ветка в момент запуска.
-// shortcut: команды внутри `bash -c "…"`, переменных и `eval` не разбираются; при новых обходах — настоящий парсер оболочки.
+// shortcut: команды из переменных, `eval` и алиасы git не разбираются; при новых обходах — настоящий парсер оболочки.
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,16 +31,24 @@ const currentBranch = (dir) => {
 const hasCommits = (dir) => git(dir, 'rev-parse', '-q', '--verify', 'HEAD').status === 0;
 const branchExists = (dir, name) => git(dir, 'rev-parse', '-q', '--verify', `refs/heads/${name}`).status === 0;
 
-/** Шаги команды: heredoc и строки в кавычках вынуты, комментарии убраны. Токен в кавычках — { q: текст }. */
+/**
+ * Шаги команды: тело heredoc и строки в кавычках вынуты, комментарии и перенаправления убраны.
+ * Токен в кавычках — { q: текст }; `(` и `)` подоболочки — отдельные шаги OPEN и CLOSE.
+ */
+const OPEN = '\u0001';
+const CLOSE = '\u0002';
 function steps(command) {
   const quoted = [];
-  let s = command.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)/g, ' ');
+  // Тело heredoc — данные; остаток строки после `<<EOF` — команда, его оставляем.
+  let s = command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\s|$)/g, ' $3 ');
   s = s.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g, (_, d, q) => {
     quoted.push(d ?? q);
     return ` \u0000${quoted.length - 1}\u0000 `;
   });
   s = s.replace(/(^|\s)#[^\n]*/g, '$1');
-  return s.split(/;|&&|\|\||\||\n/).map((part) =>
+  s = s.replace(/\d*>>?&(\d+|-)|&>>?\s*[^\s;&|]+|\d*[<>]{1,2}\s*[^\s;&|()]+/g, ' ');
+  s = s.replace(/\$\(/g, ' ( ').replace(/\(/g, ` ; ${OPEN} ; `).replace(/\)/g, ` ; ${CLOSE} ; `).replace(/[{}]/g, ' ; ');
+  return s.split(/&&|\|\||;|\||&|\n/).map((part) =>
     part.trim().split(/\s+/).filter(Boolean).map((t) => {
       const m = t.match(/^\u0000(\d+)\u0000$/);
       return m ? { q: quoted[Number(m[1])] } : t;
@@ -73,13 +81,16 @@ function checkGit(args, dir, branchOf, candidates) {
   const dirs = d === UNKNOWN ? candidates : [d];
   const onProtected = (needCommits) => dirs.some((x) => isProtected(branchOf(x) ?? '') && (!needCommits || hasCommits(x)));
 
-  if (['commit', 'cherry-pick', 'revert', 'am'].includes(sub) && onProtected(true)) return `git ${sub} на основной ветке`;
-  if (sub === 'merge' && !opts.includes('--ff-only') && onProtected(true)) return 'git merge на основной ветке (обновлять её — только --ff-only)';
-  if (sub === 'push') {
+  const control = opts.some((o) => ['--abort', '--continue', '--quit', '--skip'].includes(o));
+  if (['commit', 'cherry-pick', 'revert', 'am'].includes(sub) && !control && onProtected(true)) return `git ${sub} на основной ветке`;
+  if (sub === 'merge' && !control && !opts.includes('--ff-only') && onProtected(true)) return 'git merge на основной ветке (обновлять её — только --ff-only)';
+  if (sub === 'push' && !opts.some((o) => o === '-n' || o === '--dry-run')) {
     const all = opts.find((o) => o === '--all' || o === '--mirror');
     if (all) return `git push ${all} отправляет и основную ветку`;
-    if (opts.some((o) => o === '-d' || o === '--delete') && pos.slice(1).some(isProtected)) return 'git push удаляет основную ветку';
+    const deleted = opts.filter((o) => o.startsWith('--delete=')).map((o) => o.slice(9));
+    if (deleted.some(isProtected) || (opts.some((o) => o === '-d' || o === '--delete') && pos.slice(1).some(isProtected))) return 'git push удаляет основную ветку';
     const refspecs = pos.slice(1);
+    if (refspecs.length === 0 && opts.includes('--tags')) return null;
     if (refspecs.length === 0) return onProtected(false) ? 'git push с основной ветки' : null;
     for (const r of refspecs) {
       const [src, dst] = r.includes(':') ? r.split(':') : [r, r];
@@ -87,23 +98,64 @@ function checkGit(args, dir, branchOf, candidates) {
       if (target === 'HEAD' ? onProtected(false) : isProtected(target)) return `git push в ${target === 'HEAD' ? 'основную ветку' : bare(target)}`;
     }
   }
-  if (sub === 'branch' && opts.some((o) => /^-[fMmCcDd]$|^--(force|move|copy|delete)$/.test(o)) && pos.some(isProtected)) return 'git branch меняет основную ветку';
+  if (sub === 'branch') {
+    // -f двигает только первую ветку; -m/-c/-d затрагивают все названные.
+    const all = opts.some((o) => /^-[MmCcDd]$|^--(move|copy|delete)$/.test(o));
+    const force = opts.some((o) => o === '-f' || o === '--force');
+    if ((all && pos.some(isProtected)) || (force && isProtected(pos[0] ?? ''))) return 'git branch меняет основную ветку';
+  }
   if (sub === 'update-ref' && pos.some(isProtected)) return 'git update-ref основной ветки';
   if (sub === 'fetch' && pos[0] === '.' && pos.slice(1).some((r) => r.includes(':') && isProtected(r.split(':')[1]))) return 'git fetch . в основную ветку';
   return null;
 }
 
+const WRAPPERS = new Set(['&', 'env', 'command', 'sudo', 'nohup', 'time', 'exec', 'builtin']);
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'pwsh', 'powershell', 'cmd']);
+const WRITE_METHODS = new Set(['PUT', 'PATCH', 'POST', 'DELETE']);
+
+/** Причина отказа для команды gh или null: слияние PR и запись в основную ветку через API. */
+function checkGh(words) {
+  const i = words.indexOf('pr');
+  if (i >= 0 && words[i + 1] === 'merge') return 'gh pr merge мимо гейта слияния';
+  if (!words.includes('api')) return null;
+  const m = words.findIndex((w) => w === '-X' || w === '--method');
+  const method = m >= 0 ? (words[m + 1] ?? '').toUpperCase() : words.some((w) => /^(-f|-F|--field|--raw-field|--input)$/.test(w)) ? 'POST' : 'GET';
+  if (!WRITE_METHODS.has(method)) return null;
+  const hit = words.some((w) => /\/pulls\/\d+\/merge\b|git\/refs\/heads\/(main|master)\b|^branch=(main|master)$/.test(w));
+  return hit ? 'gh api пишет в основную ветку или сливает PR мимо гейта' : null;
+}
+
 /** Причина отказа для всей команды или null. */
 function verdict(command, cwd) {
   let dir = cwd;
+  const stack = []; // каталоги вокруг подоболочек ( … )
   const candidates = new Set([cwd]);
   const override = new Map(); // ветка, на которую команда сама переключила каталог
+  const created = new Set(); // ветки, созданные этой же командой
   const branchOf = (d) => (override.has(d) ? override.get(d) : currentBranch(d));
   for (const toks of steps(command)) {
+    if (text(toks[0] ?? '') === OPEN) {
+      stack.push(dir);
+      continue;
+    }
+    if (text(toks[0] ?? '') === CLOSE) {
+      if (stack.length) dir = stack.pop();
+      continue;
+    }
     let k = 0;
-    while (k < toks.length && (/^\w+=/.test(text(toks[k])) || text(toks[k]) === '&')) k += 1;
-    const head = text(toks[k] ?? '').toLowerCase();
+    while (k < toks.length && (/^\w+=/.test(text(toks[k])) || WRAPPERS.has(text(toks[k]).toLowerCase()))) k += 1;
+    const head = path.basename(text(toks[k] ?? '').replace(/\\/g, '/')).toLowerCase().replace(/\.exe$/, '');
     const args = toks.slice(k + 1);
+    // bash -c "…", pwsh -Command "…": разбираем строку как команду в том же каталоге.
+    if (SHELLS.has(head)) {
+      const c = args.findIndex((t) => /^(-\w*c|-command|\/c)$/i.test(text(t)));
+      const inner = c >= 0 ? args[c + 1] : undefined;
+      if (inner) {
+        const reason = verdict(text(inner), dir ?? cwd);
+        if (reason) return reason;
+      }
+      continue;
+    }
     if (CD.has(head)) {
       const a = args.find((t) => text(t) === '-' || !text(t).startsWith('-'));
       if (!a) dir = os.homedir();
@@ -116,17 +168,23 @@ function verdict(command, cwd) {
       dir = UNKNOWN;
       continue;
     }
-    if (head === 'gh' && text(args[0] ?? '') === 'pr' && text(args[1] ?? '') === 'merge') return 'gh pr merge мимо гейта слияния';
-    if (!/^git(\.exe)?$/.test(head)) continue;
+    const words = args.map(text);
+    if (head === 'gh') {
+      const reason = checkGh(words);
+      if (reason) return reason;
+      continue;
+    }
+    if (head !== 'git') continue;
     const reason = checkGit(args, dir, branchOf, [...candidates]);
     if (reason) return reason;
     // switch/checkout меняют ветку каталога для следующих шагов.
-    const words = args.map(text);
     if ((words[0] === 'switch' || words[0] === 'checkout') && dir !== UNKNOWN && !words.includes('--')) {
       const create = words.some((a) => /^-[bBcC]$/.test(a));
       const names = words.slice(1).filter((a) => !a.startsWith('-'));
       const target = create ? names[0] : names[names.length - 1];
-      if (target && (create || isProtected(target) || branchExists(dir, target))) override.set(dir, target);
+      if (words.includes('--detach')) override.set(dir, 'HEAD');
+      else if (target && (create || created.has(target) || isProtected(target) || branchExists(dir, target))) override.set(dir, target);
+      if (create && target) created.add(target);
     }
   }
   return null;
