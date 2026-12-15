@@ -2,7 +2,7 @@
 # Установка общих правил agent-rules для Claude Code, Codex и Antigravity (Linux, macOS, облачная сессия).
 #   bash install/install.sh             Claude Code, Codex и Antigravity
 #   bash install/install.sh --claude    только Claude Code (для скрипта настройки облачного окружения)
-#   bash install/install.sh --plugins   дополнительно ставит плагин ponytail через CLI claude
+#   bash install/install.sh --plugins   дополнительно ставит плагины agent-rules (из этого клона) и ponytail через CLI claude
 # Повторный запуск безопасен: заменяется только блок между метками agent-rules, остальное содержимое файлов не трогается.
 set -euo pipefail
 
@@ -79,8 +79,12 @@ if [ "$ONLY_CLAUDE" -eq 0 ]; then
 fi
 
 if [ "$PLUGINS" -eq 1 ]; then
-  echo "Плагин ponytail"
+  echo "Плагины agent-rules и ponytail"
   if command -v claude >/dev/null 2>&1; then
+    # Маркетплейс agent-rules — этот клон: плагин обновляется вместе с git pull.
+    claude plugin marketplace add "$REPO" || true
+    claude plugin install agent-rules@agent-rules \
+      || echo "  agent-rules не установлен: поставьте в сессии Claude Code командами из README" >&2
     # Двухшаговая форма работает и на старых версиях CLI. Ошибку добавления маркетплейса игнорируем: он мог быть добавлен раньше.
     claude plugin marketplace add DietrichGebert/ponytail || true
     claude plugin install ponytail@ponytail \

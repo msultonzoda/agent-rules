@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "agent-rules",
+  "description": "Общие правила и механизмы процесса владельца для Claude Code.",
+  "owner": { "name": "msultonzoda", "url": "https://github.com/msultonzoda" },
+  "plugins": [
+    {
+      "name": "agent-rules",
+      "description": "Хуки основной ветки и явной модели, агент pr-reviewer, команды review-pr, triage, autonomous.",
+      "source": "./claude-plugin",
+      "category": "productivity"
+    }
+  ]
+}
