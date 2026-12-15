@@ -9,6 +9,7 @@
 | [`AGENTS.md`](AGENTS.md) | Общие правила. Загружаются в каждую сессию, поэтому короткие |
 | [`skills/`](skills/) | Скиллы: подробности, которые загружаются только по задаче |
 | [`templates/`](templates/) | Каркас документации нового проекта: `AGENTS.md`, `CLAUDE.md`, индекс `docs/README.md` |
+| [`claude-plugin/`](claude-plugin/) | Плагин Claude Code `agent-rules`: хуки, проверяющие правила, агент `pr-reviewer`, команды приёмной, ревью и автономного режима |
 | [`install/`](install/) | Установка на компьютер и в облачное окружение |
 
 Скиллы: `docs-authoring`, `code-review`, `logging`, `tool-onboarding`, `test-driven-development`, `systematic-debugging`, `brainstorm`, `system-design`, `writing-plans`, `multi-agent-orchestration`. Когда какой открывать — таблица в конце [`AGENTS.md`](AGENTS.md).
@@ -43,17 +44,14 @@ git clone https://github.com/msultonzoda/agent-rules ~/agent-rules
 bash ~/agent-rules/install/install.sh --plugins
 ```
 
-Ключ `-Plugins` или `--plugins` ставит плагин `ponytail` двумя командами CLI: `claude plugin marketplace add DietrichGebert/ponytail`, затем `claude plugin install ponytail@ponytail`. Если они не прошли, выполните то же в сессии Claude Code:
+Ключ `-Plugins` или `--plugins` ставит два плагина через CLI `claude`:
 
-```text
-/plugin marketplace add DietrichGebert/ponytail
-```
+- `agent-rules` из этого клона: `claude plugin marketplace add <путь к клону>`, затем `claude plugin install agent-rules@agent-rules`;
+- `ponytail`: `claude plugin marketplace add DietrichGebert/ponytail`, затем `claude plugin install ponytail@ponytail`.
 
-```text
-/plugin install ponytail@ponytail
-```
+Если команды не прошли, выполните то же в сессии Claude Code: `/plugin marketplace add <путь или репозиторий>`, затем `/plugin install <плагин>@<маркетплейс>`.
 
-Проверка: `claude plugin list` показывает `ponytail`.
+Проверка: `claude plugin list` показывает `agent-rules` и `ponytail`.
 
 ## Обновление
 
@@ -61,7 +59,7 @@ bash ~/agent-rules/install/install.sh --plugins
 git -C ~/agent-rules pull
 ```
 
-Для Claude Code этого достаточно: правила читаются из клона. Для Codex и Antigravity текст копируется, поэтому после обновления запустите установщик ещё раз. Новые скиллы тоже подключаются повторным запуском.
+Для Claude Code правила и скиллы читаются из клона; плагин обновляется командой `claude plugin marketplace update agent-rules` (новая версия — при росте `version` в `claude-plugin/.claude-plugin/plugin.json`). Для Codex и Antigravity текст копируется, поэтому после обновления запустите установщик ещё раз. Новые скиллы тоже подключаются повторным запуском.
 
 ## Облачные сессии Claude Code
 

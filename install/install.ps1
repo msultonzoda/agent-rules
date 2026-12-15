@@ -1,7 +1,7 @@
 # Установка общих правил agent-rules для Claude Code, Codex и Antigravity (Windows).
 #   powershell -ExecutionPolicy Bypass -File install\install.ps1            всё
 #   powershell -ExecutionPolicy Bypass -File install\install.ps1 -Claude    только Claude Code
-#   powershell -ExecutionPolicy Bypass -File install\install.ps1 -Plugins   дополнительно плагин ponytail
+#   powershell -ExecutionPolicy Bypass -File install\install.ps1 -Plugins   дополнительно плагины agent-rules (из этого клона) и ponytail
 # Повторный запуск безопасен: заменяется только блок между метками agent-rules.
 # Скиллы подключаются точками соединения (junction): права администратора не нужны.
 param([switch]$Claude, [switch]$Plugins)
@@ -72,8 +72,12 @@ if (-not $Claude) {
 }
 
 if ($Plugins) {
-  Write-Host 'Plugin ponytail'
+  Write-Host 'Plugins agent-rules and ponytail'
   if (Get-Command claude -ErrorAction SilentlyContinue) {
+    # The agent-rules marketplace is this clone: the plugin updates with git pull.
+    claude plugin marketplace add $Repo
+    claude plugin install agent-rules@agent-rules
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'agent-rules not installed: install it inside a Claude Code session, see README' }
     # Two-step form works on older CLI versions. A failed marketplace add is ignored: it may have been added earlier.
     claude plugin marketplace add DietrichGebert/ponytail
     claude plugin install ponytail@ponytail
