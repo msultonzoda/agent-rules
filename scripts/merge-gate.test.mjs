@@ -1,0 +1,117 @@
+// Проверка гейта слияния: node --test scripts/
+// Настоящий git (голый origin и клон), gh — заглушка с состоянием PR.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { gate, parseArgs, realDeps, GateError } from './merge-gate.mjs';
+
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
+
+function setup({ conflict = false } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-gate-test-'));
+  after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const origin = path.join(root, 'origin.git');
+  const work = path.join(root, 'work');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+  execFileSync('git', ['clone', '-q', origin, work]);
+  fs.writeFileSync(path.join(work, 'a.txt'), 'base\n');
+  git(work, 'add', '.');
+  git(work, 'commit', '-q', '-m', 'base');
+  git(work, 'push', '-q', 'origin', 'HEAD:main');
+  git(work, 'switch', '-q', '-c', 'feat/1-x');
+  fs.writeFileSync(path.join(work, conflict ? 'a.txt' : 'b.txt'), 'feature\n');
+  git(work, 'add', '.');
+  git(work, 'commit', '-q', '-m', 'feature');
+  git(work, 'push', '-q', 'origin', 'feat/1-x');
+  // База ушла вперёд после открытия PR.
+  git(work, 'switch', '-q', 'main');
+  fs.writeFileSync(path.join(work, 'a.txt'), 'base moved\n');
+  git(work, 'commit', '-q', '-am', 'base moved');
+  git(work, 'push', '-q', 'origin', 'HEAD:main');
+  const head = git(work, 'rev-parse', 'origin/feat/1-x');
+  return { root, origin, work, head };
+}
+
+function fakeGh(env, pr) {
+  const calls = [];
+  const gh = (args, cwd) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'pr' && args[1] === 'view') {
+      return { status: 0, out: JSON.stringify(pr()), err: '' };
+    }
+    if (args[0] === 'repo') return { status: 0, out: 'main', err: '' };
+    if (args[0] === 'pr' && args[1] === 'merge') {
+      git(cwd, 'fetch', '-q', 'origin');
+      git(cwd, 'switch', '-q', '--detach', 'origin/main');
+      git(cwd, 'merge', '-q', '--no-edit', args[args.indexOf('--match-head-commit') + 1]);
+      git(cwd, 'push', '-q', 'origin', 'HEAD:main');
+      return { status: 0, out: '', err: '' };
+    }
+    throw new Error(`неожиданный вызов gh ${args.join(' ')}`);
+  };
+  return { deps: { ...realDeps, gh, log: () => {} }, calls };
+}
+
+const openPr = (head) => () => ({ state: 'OPEN', isDraft: false, baseRefName: 'main', headRefName: 'feat/1-x', headRefOid: head });
+
+test('аргументы', () => {
+  assert.deepEqual(parseArgs(['12', '--dry-run', '--', 'npm', 'test']), { pr: '12', dryRun: true, check: 'npm test' });
+  assert.throws(() => parseArgs(['12']), (e) => e instanceof GateError && e.code === 2);
+});
+
+test('зелёная проверка: PR слит, коммит в origin/main, worktree убран', () => {
+  const s = setup();
+  const { deps, calls } = fakeGh(s, openPr(s.head));
+  let ranIn = '';
+  const run = (cmd, cwd) => {
+    ranIn = cwd;
+    assert.ok(fs.existsSync(path.join(cwd, 'b.txt')), 'в дереве есть файл PR');
+    assert.equal(fs.readFileSync(path.join(cwd, 'a.txt'), 'utf8').trim(), 'base moved', 'в дереве свежая база');
+    return 0;
+  };
+  assert.equal(gate({ pr: '1', dryRun: false, check: 'x' }, { ...deps, run }, s.work), 0);
+  assert.ok(calls.some((c) => c.startsWith(`pr merge 1 --merge --match-head-commit ${s.head}`)));
+  assert.ok(!fs.existsSync(ranIn), 'временный worktree удалён');
+  git(s.work, 'merge-base', '--is-ancestor', s.head, 'origin/main');
+});
+
+test('красная проверка: код проверки, слияния нет', () => {
+  const s = setup();
+  const { deps, calls } = fakeGh(s, openPr(s.head));
+  assert.throws(() => gate({ pr: '1', dryRun: false, check: 'x' }, { ...deps, run: () => 3 }, s.work), /код 3/);
+  assert.ok(!calls.some((c) => c.startsWith('pr merge')));
+});
+
+test('--dry-run не сливает', () => {
+  const s = setup();
+  const { deps, calls } = fakeGh(s, openPr(s.head));
+  assert.equal(gate({ pr: '1', dryRun: true, check: 'x' }, { ...deps, run: () => 0 }, s.work), 0);
+  assert.ok(!calls.some((c) => c.startsWith('pr merge')));
+});
+
+test('конфликт с базой — отказ до проверки', () => {
+  const s = setup({ conflict: true });
+  const { deps } = fakeGh(s, openPr(s.head));
+  let ran = false;
+  assert.throws(() => gate({ pr: '1', dryRun: false, check: 'x' }, { ...deps, run: () => { ran = true; return 0; } }, s.work), /конфликт/);
+  assert.equal(ran, false);
+});
+
+test('голова сдвинулась во время проверки — отказ', () => {
+  const s = setup();
+  let n = 0;
+  const { deps, calls } = fakeGh(s, () => ({ ...openPr(s.head)(), headRefOid: n++ === 0 ? s.head : 'f'.repeat(40) }));
+  assert.throws(() => gate({ pr: '1', dryRun: false, check: 'x' }, { ...deps, run: () => 0 }, s.work), /сдвинулась/);
+  assert.ok(!calls.some((c) => c.startsWith('pr merge')));
+});
+
+test('база не основная ветка и черновик — отказ', () => {
+  const s = setup();
+  const { deps } = fakeGh(s, () => ({ ...openPr(s.head)(), baseRefName: 'release' }));
+  assert.throws(() => gate({ pr: '1', dryRun: true, check: 'x' }, deps, s.work), /основная ветка/);
+  const draft = fakeGh(s, () => ({ ...openPr(s.head)(), isDraft: true }));
+  assert.throws(() => gate({ pr: '1', dryRun: true, check: 'x' }, draft.deps, s.work), /черновик/);
+});
