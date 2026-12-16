@@ -86,7 +86,7 @@ if [ "$PLUGINS" -eq 1 ]; then
     claude plugin install agent-rules@agent-rules \
       || echo "  agent-rules не установлен: поставьте в сессии Claude Code командами из README" >&2
     # Двухшаговая форма работает и на старых версиях CLI. Ошибку добавления маркетплейса игнорируем: он мог быть добавлен раньше.
-    claude plugin marketplace add DietrichGebert/ponytail || true
+    claude plugin marketplace add msultonzoda/ponytail || true
     claude plugin install ponytail@ponytail \
       || echo "  не установлен: поставьте в сессии Claude Code командами из README" >&2
   else

@@ -48,7 +48,7 @@ bash ~/agent-rules/install/install.sh --plugins
 Ключ `-Plugins` или `--plugins` ставит два плагина через CLI `claude`:
 
 - `agent-rules` из этого клона: `claude plugin marketplace add <путь к клону>`, затем `claude plugin install agent-rules@agent-rules`;
-- `ponytail`: `claude plugin marketplace add DietrichGebert/ponytail`, затем `claude plugin install ponytail@ponytail`.
+- `ponytail`: `claude plugin marketplace add msultonzoda/ponytail`, затем `claude plugin install ponytail@ponytail`. Это своя копия чужого плагина: его хук пишет текст в каждую сессию, поэтому обновление — синхронизация копии с оригиналом только после просмотра изменений.
 
 Если команды не прошли, выполните то же в сессии Claude Code: `/plugin marketplace add <путь или репозиторий>`, затем `/plugin install <плагин>@<маркетплейс>`.
 
