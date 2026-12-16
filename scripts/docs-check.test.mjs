@@ -43,6 +43,22 @@ test('ловит документ вне индекса, без шапки, би
   assert.deepEqual(rules, ['code-path', 'header', 'index', 'link', 'skill-ref']);
 });
 
+test('шаблоны agent-rules, разложенные в пустой проект, проходят проверку', () => {
+  const tpl = (f) => fs.readFileSync(fileURLToPath(new URL(`../templates/${f}`, import.meta.url)), 'utf8');
+  const root = project({
+    'AGENTS.md': tpl('AGENTS.md'),
+    'CLAUDE.md': tpl('CLAUDE.md'),
+    'docs/README.md': tpl('docs-README.md'),
+    'docs/adr/README.md': tpl('docs-adr-README.md'),
+  });
+  assert.deepEqual(runChecks(root).violations, []);
+});
+
+test('ссылка с % не роняет проверку, а даёт нарушение', () => {
+  const root = project({ ...clean, 'docs/ref.md': `# Справочник\n\n${HEAD}[x](100%.md)\n` });
+  assert.deepEqual(runChecks(root).violations.map((v) => v.rule), ['link']);
+});
+
 test('храповик: базовая линия гасит старые нарушения, новое даёт код 1', () => {
   const root = project({ ...clean, 'docs/lost.md': `# Старое\n\n${HEAD}` });
   const run = () => spawnSync('node', [script], { cwd: root, encoding: 'utf8' }).status;
