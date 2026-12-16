@@ -26,10 +26,19 @@ export class GateError extends Error {
   }
 }
 
+// Слово команды в кавычках оболочки, которой spawnSync({ shell: true }) её запустит: cmd.exe на Windows, sh иначе.
+// В cmd кавычка внутри — "" (\" cmd не понимает и рвёт строку на &&), хвостовые \ удваиваются перед закрывающей кавычкой.
+export function shellQuote(arg, platform = process.platform) {
+  if (platform === 'win32') return !arg || /[\s"&|<>^()%!]/.test(arg) ? `"${arg.replace(/"/g, '""').replace(/(\\+)$/, '$1$1')}"` : arg;
+  return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
 export function parseArgs(argv) {
   const sep = argv.indexOf('--');
   const head = sep < 0 ? argv : argv.slice(0, sep);
-  const check = sep < 0 ? '' : argv.slice(sep + 1).join(' ').trim();
+  // Одно слово — готовая строка оболочки ("a && b"); несколько — команда с аргументами, каждый в кавычках.
+  const words = sep < 0 ? [] : argv.slice(sep + 1);
+  const check = (words.length === 1 ? words[0] : words.map((w) => shellQuote(w)).join(' ')).trim();
   const pr = head.find((a) => /^#?\d+$/.test(a));
   if (!pr || !check) throw new GateError('использование: merge-gate <номер PR> [--dry-run] -- <команда проверки>', 2);
   return { pr: pr.replace('#', ''), dryRun: head.includes('--dry-run'), check };
