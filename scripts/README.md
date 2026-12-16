@@ -8,12 +8,12 @@
 | `merge-gate` | Проверка по дереву «PR + свежая база» во временном worktree, затем слияние с `--match-head-commit` | `multi-agent-orchestration` §3.1 |
 
 ```bash
-npx -y -p github:msultonzoda/agent-rules#v2026.12.15 docs-check                 # новые нарушения → код 1
-npx -y -p github:msultonzoda/agent-rules#v2026.12.15 merge-gate 123 --dry-run -- npm test
-npx -y -p github:msultonzoda/agent-rules#v2026.12.15 merge-gate 123 -- "go vet ./... && go test ./..."
+npx -y -p github:msultonzoda/agent-rules#<тег> docs-check                 # новые нарушения → код 1
+npx -y -p github:msultonzoda/agent-rules#<тег> merge-gate 123 --dry-run -- npm test
+npx -y -p github:msultonzoda/agent-rules#<тег> merge-gate 123 -- "go vet ./... && go test ./..."
 ```
 
-Тег берётся из `AGENTS.md` проекта; обновить версию — поменять тег там отдельным PR (README репозитория, «Версии»). Из клона то же самое: `node <клон>/scripts/docs-check.mjs`.
+Тег записан там, где проект вызывает скрипт (`AGENTS.md`, «Команды проверки», или `package.json`); обновить версию — поменять тег там отдельным PR (README репозитория, «Версии»). Из клона то же самое: `node <клон>/scripts/docs-check.mjs`.
 
 Команду проверки для `merge-gate` проект называет в своём `AGENTS.md` («Команды проверки»). Команда после `--` одной строкой в кавычках выполняется оболочкой как есть (`&&`, `|` работают); несколькими словами — это программа и её аргументы, каждый передаётся целым. Она выполняется во временном worktree без `node_modules` и прочих игнорируемых файлов: если проверке нужна установка зависимостей, она входит в команду. Временный worktree удаляется `git worktree remove --force`, поэтому команда не должна создавать в нём junction или символические ссылки на внешние каталоги.
 

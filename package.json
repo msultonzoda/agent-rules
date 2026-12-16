@@ -9,6 +9,6 @@
     "merge-gate": "scripts/merge-gate.mjs"
   },
   "scripts": {
-    "test": "node --test scripts/*.test.mjs && node claude-plugin/hooks/block-main-writes.test.mjs && node claude-plugin/hooks/require-model.test.mjs"
+    "test": "node scripts/docs-check.mjs && node --test scripts/*.test.mjs && node claude-plugin/hooks/block-main-writes.test.mjs && node claude-plugin/hooks/require-model.test.mjs"
   }
 }

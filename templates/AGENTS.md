@@ -1,6 +1,6 @@
 # <Проект>: роутер для агентов
 
-<Одно-два предложения: что это и для кого.> Общие правила владельца — репозиторий `msultonzoda/agent-rules`; здесь только правила этого проекта. Если общих правил нет в контексте, прочитай их из репозитория: `gh api repos/msultonzoda/agent-rules/contents/AGENTS.md?ref=<тег> -H "Accept: application/vnd.github.raw"`.
+<Одно-два предложения: что это и для кого.> Общие правила владельца — репозиторий `msultonzoda/agent-rules`; здесь только правила этого проекта. Если общих правил нет в контексте, прочитай их из репозитория: `gh api repos/msultonzoda/agent-rules/contents/AGENTS.md -H "Accept: application/vnd.github.raw"`.
 
 ## Читать на старте
 

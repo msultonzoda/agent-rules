@@ -116,7 +116,9 @@ export function checkLinks(root, scan) {
       for (const m of line.matchAll(/\]\(([^)\s]+)\)/g)) {
         const t = m[1].split('#')[0].replace(/:\d+(?:-\d+)?$/, '');
         if (!t || /^[a-z][a-z0-9+.-]*:/i.test(t) || isPlaceholder(t)) continue;
-        const target = path.join(root, path.posix.dirname(f), decodeURIComponent(t));
+        let name = t;
+        try { name = decodeURIComponent(t); } catch { /* «100%.md» — не URI-кодировка, проверяем как есть */ }
+        const target = path.join(root, path.posix.dirname(f), name);
         if (!fs.existsSync(target)) v.push({ rule: 'link', file: f, line: i + 1, key: t, msg: `битая ссылка: ${t}` });
       }
       for (const m of line.matchAll(/`([^`\s]+)`/g)) {
