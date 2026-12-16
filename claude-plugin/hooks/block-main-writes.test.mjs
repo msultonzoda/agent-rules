@@ -124,15 +124,42 @@ const cases = [
   [main, 'git switch -c feat/q && git switch main && git switch feat/q && git commit -m x', 0],
   [main, 'git commit -m "$(cat <<\'EOF\'\nтекст\nEOF\n)"', 2],
   [feature, 'git commit -m "$(cat <<\'EOF\'\nтекст про main\nEOF\n)"', 0],
+  // обходы из ревью 16.12
+  [feature, "cat > f <<'EOF'\nтекст\ngit push origin main\nссылка на `x`\nEOF", 0],
+  [main, 'if true; then git commit -m x; fi', 2],
+  [main, 'for f in a; do git commit -m "$f"; done', 2],
+  [main, '! git commit -m x', 2],
+  [main, 'echo x | xargs git commit -m', 2],
+  [feature, 'git push origin \\\nHEAD:main', 2],
+  [feature, 'git push origin `\nHEAD:main', 2],
+  [feature, 'git switch - && git commit -m x', 2],
+  [feature, 'git push origin :', 2],
+  [feature, 'git push origin feat/1-x', 0],
+  [feature, 'gh api -X PUT repos/o/r/contents/a.txt -f message=x -f content=eA==', 2],
+  [feature, 'gh api -X PUT repos/o/r/contents/a.txt -f message=x -f content=eA== -f branch=feat/1-x', 0],
+  [feature, 'gh api repos/o/r/contents/a.txt', 0],
+  [feature, 'gh api repos/o/r/merges -f base=main -f head=feat/1-x', 2],
 ];
 
 let bad = 0;
+// Инструменты GitHub: [имя инструмента, tool_input, код].
+const tools = [
+  ['mcp__github__merge_pull_request', { pullNumber: 1 }, 2],
+  ['mcp__ccd_pr__set_auto_merge', { enabled: true }, 2],
+  ['mcp__github__push_files', { branch: 'main', files: [] }, 2],
+  ['mcp__github__create_or_update_file', { path: 'a' }, 2],
+  ['mcp__github__delete_file', { branch: 'feat/1-x', path: 'a' }, 0],
+];
+for (const [tool_name, tool_input, want] of tools) cases.push([feature, { tool_name, tool_input }, want]);
+
 for (const [cwd, command, want] of cases) {
-  const r = spawnSync('node', [hook], { input: JSON.stringify({ cwd, tool_input: { command } }), encoding: 'utf8' });
+  const payload = typeof command === 'string' ? { cwd, tool_input: { command } } : { cwd, ...command };
+  const r = spawnSync('node', [hook], { input: JSON.stringify(payload), encoding: 'utf8' });
   const ok = r.status === want;
   if (!ok) bad += 1;
-  const shown = command.split('\n')[0].replaceAll(tmp, '<tmp>');
-  console.log(`${ok ? 'ok  ' : 'FAIL'} want ${want} got ${r.status} | ${path.basename(cwd)}: ${shown}${command.includes('\n') ? ' …' : ''}`);
+  const line = typeof command === 'string' ? command : command.tool_name;
+  const shown = line.split('\n')[0].replaceAll(tmp, '<tmp>');
+  console.log(`${ok ? 'ok  ' : 'FAIL'} want ${want} got ${r.status} | ${path.basename(cwd)}: ${shown}${line.includes('\n') ? ' …' : ''}`);
 }
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(bad ? 1 : 0);

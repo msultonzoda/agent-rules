@@ -1,4 +1,5 @@
-// PreToolUse(Bash, PowerShell): не даёт писать в main/master напрямую и сливать PR мимо гейта.
+// PreToolUse(Bash, PowerShell и инструменты GitHub): не даёт писать в main/master напрямую и сливать PR мимо гейта.
+// Ранний барьер на машине: настоящая защита — правило ветки на GitHub (README, «Защита основной ветки»).
 // Правило agent-rules §9: любая правка идёт отдельной веткой и PR; слияние — через merge-gate.
 // Вход — JSON хука на stdin; отказ — код 2 и пояснение в stderr.
 //
@@ -41,6 +42,8 @@ function steps(command) {
   const quoted = [];
   // Тело heredoc — данные; остаток строки после `<<EOF` — команда, его оставляем.
   let s = command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\s|$)/g, ' $3 ');
+  // Продолжение строки: `\` в bash и обратный апостроф в PowerShell перед переводом строки (после heredoc: его тело — данные).
+  s = s.replace(/[\\`]\r?\n/g, ' ');
   s = s.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g, (_, d, q) => {
     quoted.push(d ?? q);
     return ` \u0000${quoted.length - 1}\u0000 `;
@@ -93,6 +96,7 @@ function checkGit(args, dir, branchOf, candidates) {
     if (refspecs.length === 0 && opts.includes('--tags')) return null;
     if (refspecs.length === 0) return onProtected(false) ? 'git push с основной ветки' : null;
     for (const r of refspecs) {
+      if (r === ':' || r === '+:') return 'git push : отправляет все совпадающие ветки, включая основную';
       const [src, dst] = r.includes(':') ? r.split(':') : [r, r];
       const target = bare(src) === 'HEAD' && (!r.includes(':') || dst === '') ? 'HEAD' : dst;
       if (target === 'HEAD' ? onProtected(false) : isProtected(target)) return `git push в ${target === 'HEAD' ? 'основную ветку' : bare(target)}`;
@@ -109,7 +113,9 @@ function checkGit(args, dir, branchOf, candidates) {
   return null;
 }
 
-const WRAPPERS = new Set(['&', 'env', 'command', 'sudo', 'nohup', 'time', 'exec', 'builtin']);
+// Слова, после которых идёт сама команда: обёртки и ключевые слова оболочки.
+// shortcut: ключи обёрток (`xargs -n1 git …`) не пропускаются; ранний барьер, настоящий — правило ветки на GitHub.
+const WRAPPERS = new Set(['&', 'env', 'command', 'sudo', 'nohup', 'time', 'exec', 'builtin', 'xargs', 'if', 'then', 'else', 'elif', 'while', 'until', 'do', '!']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'pwsh', 'powershell', 'cmd']);
 const WRITE_METHODS = new Set(['PUT', 'PATCH', 'POST', 'DELETE']);
 
@@ -121,7 +127,10 @@ function checkGh(words) {
   const m = words.findIndex((w) => w === '-X' || w === '--method');
   const method = m >= 0 ? (words[m + 1] ?? '').toUpperCase() : words.some((w) => /^(-f|-F|--field|--raw-field|--input)$/.test(w)) ? 'POST' : 'GET';
   if (!WRITE_METHODS.has(method)) return null;
-  const hit = words.some((w) => /\/pulls\/\d+\/merge\b|git\/refs\/heads\/(main|master)\b|^branch=(main|master)$/.test(w));
+  const hit = words.some((w) => /\/pulls\/\d+\/merge\b|git\/refs\/heads\/(main|master)\b|^branch=(main|master)$|^base=(main|master)$/.test(w));
+  // /contents/ без branch= пишет в ветку по умолчанию, то есть в основную.
+  const contents = words.some((w) => /\/contents\//.test(w)) && !words.some((w) => /^branch=/.test(w));
+  if (contents) return 'gh api /contents/ без branch= пишет в основную ветку (передайте -f branch=<ветка>)';
   return hit ? 'gh api пишет в основную ветку или сливает PR мимо гейта' : null;
 }
 
@@ -182,7 +191,9 @@ function verdict(command, cwd) {
       const create = words.some((a) => /^-[bBcC]$/.test(a));
       const names = words.slice(1).filter((a) => !a.startsWith('-'));
       const target = create ? names[0] : names[names.length - 1];
-      if (words.includes('--detach')) override.set(dir, 'HEAD');
+      // `switch -` — предыдущая ветка, какая — неизвестно: считаем основной.
+      if (words[1] === '-') override.set(dir, 'main');
+      else if (words.includes('--detach')) override.set(dir, 'HEAD');
       else if (target && (create || created.has(target) || isProtected(target) || branchExists(dir, target))) override.set(dir, target);
       if (create && target) created.add(target);
     }
@@ -198,6 +209,10 @@ try {
 } catch {
   process.exit(0);
 }
+// Инструменты GitHub-коннектора и автослияние приложения: слияние мимо гейта и запись файлов в основную ветку.
+const tool = String(input?.tool_name ?? '');
+if (/__(merge_pull_request|set_auto_merge)$/.test(tool)) deny('слияние PR мимо гейта');
+if (/__(push_files|create_or_update_file|delete_file)$/.test(tool) && (!input.tool_input?.branch || isProtected(input.tool_input.branch))) deny('запись файлов в основную ветку через GitHub');
 const command = input?.tool_input?.command;
 if (typeof command !== 'string') process.exit(0);
 const reason = verdict(command, input.cwd ?? process.cwd());
