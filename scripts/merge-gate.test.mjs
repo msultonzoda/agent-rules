@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { gate, parseArgs, realDeps, GateError } from './merge-gate.mjs';
+import { gate, parseArgs, realDeps, GateError, shellQuote } from './merge-gate.mjs';
 
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
 
@@ -60,6 +60,22 @@ const openPr = (head) => () => ({ state: 'OPEN', isDraft: false, baseRefName: 'm
 test('аргументы', () => {
   assert.deepEqual(parseArgs(['12', '--dry-run', '--', 'npm', 'test']), { pr: '12', dryRun: true, check: 'npm test' });
   assert.throws(() => parseArgs(['12']), (e) => e instanceof GateError && e.code === 2);
+});
+
+test('команда проверки: одно слово — строка оболочки, несколько — каждое в кавычках', () => {
+  assert.equal(parseArgs(['1', '--', 'a && b']).check, 'a && b');
+  assert.equal(shellQuote('a && b', 'linux'), "'a && b'");
+  assert.equal(shellQuote("it's", 'linux'), "'it'\\''s'");
+  assert.equal(shellQuote('a && b', 'win32'), '"a && b"');
+  assert.equal(shellQuote('say "hi"', 'win32'), '"say ""hi"""');
+  assert.equal(shellQuote('C:\\dir\\ x\\', 'win32'), '"C:\\dir\\ x\\\\"');
+  assert.equal(shellQuote('npm', 'win32'), 'npm');
+  // Настоящий запуск: аргумент с пробелами и && доходит до программы целым.
+  const { check } = parseArgs(['1', '--', process.execPath, '-e', 'process.exit(process.argv[1] === "a && b" ? 0 : 9)', 'a && b']);
+  assert.equal(realDeps.run(check, process.cwd()), 0);
+  const tricky = 'a\\"b && c\\';
+  const t = parseArgs(['1', '--', process.execPath, '-e', `process.exit(process.argv[1] === ${JSON.stringify(tricky)} ? 0 : 9)`, tricky]);
+  assert.equal(realDeps.run(t.check, process.cwd()), 0);
 });
 
 test('зелёная проверка: PR слит, коммит в origin/main, worktree убран', () => {
