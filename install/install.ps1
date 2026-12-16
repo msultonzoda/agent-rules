@@ -107,11 +107,14 @@ if ($Plugins) {
   }
 }
 
-if ($Refresh -and (Get-Command claude -ErrorAction SilentlyContinue)) {
+if ($Refresh -and $Plugins -and (Get-Command claude -ErrorAction SilentlyContinue)) {
   $ErrorActionPreference = 'Continue'
-  Write-Host 'Updating plugins'
-  claude plugin marketplace update agent-rules
-  claude plugin marketplace update ponytail
+  Write-Host 'Updating plugins (applies after Claude Code restart)'
+  foreach ($p in 'agent-rules', 'ponytail') {
+    claude plugin marketplace update $p
+    claude plugin update "$p@$p"
+  }
 }
 
 Write-Host 'Done. Rules apply to new sessions.'
+exit 0

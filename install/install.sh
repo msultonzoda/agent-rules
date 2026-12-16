@@ -110,10 +110,12 @@ if [ "$PLUGINS" -eq 1 ]; then
   fi
 fi
 
-if [ "$REFRESH" -eq 1 ] && command -v claude >/dev/null 2>&1; then
-  echo "Обновление плагинов"
-  claude plugin marketplace update agent-rules || true
-  claude plugin marketplace update ponytail || true
+if [ "$REFRESH" -eq 1 ] && [ "$PLUGINS" -eq 1 ] && command -v claude >/dev/null 2>&1; then
+  echo "Обновление плагинов (применится после перезапуска Claude Code)"
+  for p in agent-rules ponytail; do
+    claude plugin marketplace update "$p" || true
+    claude plugin update "$p@$p" || true
+  done
 fi
 
 echo "Готово. Правила подхватятся в новых сессиях."
