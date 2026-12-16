@@ -3,19 +3,31 @@
 #   bash install/install.sh             Claude Code, Codex и Antigravity
 #   bash install/install.sh --claude    только Claude Code (для скрипта настройки облачного окружения)
 #   bash install/install.sh --plugins   дополнительно ставит плагины agent-rules (из этого клона) и ponytail через CLI claude
+#   bash install/install.sh --update    git pull клона, затем установка с теми же ключами и обновление плагинов
 # Повторный запуск безопасен: заменяется только блок между метками agent-rules, остальное содержимое файлов не трогается.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ONLY_CLAUDE=0
 PLUGINS=0
+REFRESH=0
+UPDATE=0
+KEEP=()
 for arg in "$@"; do
   case "$arg" in
-    --claude) ONLY_CLAUDE=1 ;;
-    --plugins) PLUGINS=1 ;;
+    --claude) ONLY_CLAUDE=1; KEEP+=("$arg") ;;
+    --plugins) PLUGINS=1; KEEP+=("$arg") ;;
+    --refresh) REFRESH=1 ;;
+    --update) UPDATE=1 ;;
     *) echo "Неизвестный ключ: $arg" >&2; exit 2 ;;
   esac
 done
+
+if [ "$UPDATE" -eq 1 ]; then
+  git -C "$REPO" pull --ff-only
+  # Скрипт мог измениться: дальше работает уже новая версия. ${KEEP[@]+…} — пустой массив в bash 3.2 под set -u.
+  exec bash "$REPO/install/install.sh" ${KEEP[@]+"${KEEP[@]}"} --refresh
+fi
 
 BEGIN='<!-- agent-rules:begin -->'
 END='<!-- agent-rules:end -->'
@@ -25,6 +37,10 @@ write_block() {
   local file="$1" content="$2" kept
   mkdir -p "$(dirname "$file")"
   touch "$file"
+  if grep -qxF "$BEGIN" "$file" && ! grep -qxF "$END" "$file"; then
+    echo "  в $file есть $BEGIN без $END: поправьте файл вручную, иначе текст после метки будет удалён" >&2
+    exit 1
+  fi
   kept="$(awk -v b="$BEGIN" -v e="$END" '
     $0 == b { skip = 1; next }
     $0 == e { skip = 0; next }
@@ -81,7 +97,7 @@ fi
 if [ "$PLUGINS" -eq 1 ]; then
   echo "Плагины agent-rules и ponytail"
   if command -v claude >/dev/null 2>&1; then
-    # Маркетплейс agent-rules — этот клон: плагин обновляется вместе с git pull.
+    # Маркетплейс agent-rules — этот клон; новая версия плагина — после marketplace update (делает --update).
     claude plugin marketplace add "$REPO" || true
     claude plugin install agent-rules@agent-rules \
       || echo "  agent-rules не установлен: поставьте в сессии Claude Code командами из README" >&2
@@ -92,6 +108,14 @@ if [ "$PLUGINS" -eq 1 ]; then
   else
     echo "  CLI claude не найден: поставьте плагин в сессии Claude Code командами из README" >&2
   fi
+fi
+
+if [ "$REFRESH" -eq 1 ] && [ "$PLUGINS" -eq 1 ] && command -v claude >/dev/null 2>&1; then
+  echo "Обновление плагинов (применится после перезапуска Claude Code)"
+  for p in agent-rules ponytail; do
+    claude plugin marketplace update "$p" || true
+    claude plugin update "$p@$p" || true
+  done
 fi
 
 echo "Готово. Правила подхватятся в новых сессиях."
