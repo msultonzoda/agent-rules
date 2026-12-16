@@ -27,9 +27,10 @@ export class GateError extends Error {
 }
 
 // Слово команды в кавычках оболочки, которой spawnSync({ shell: true }) её запустит: cmd.exe на Windows, sh иначе.
-// В cmd кавычка внутри — "" (\" cmd не понимает и рвёт строку на &&), хвостовые \ удваиваются перед закрывающей кавычкой.
+// В cmd кавычка внутри — "" (\" cmd не понимает и рвёт строку на &&), \ перед кавычкой и в конце удваиваются.
+// shortcut: %VAR% cmd раскрывает и в кавычках, перевод строки в аргументе не передать; для таких проверок — одна строка или скрипт.
 export function shellQuote(arg, platform = process.platform) {
-  if (platform === 'win32') return !arg || /[\s"&|<>^()%!]/.test(arg) ? `"${arg.replace(/"/g, '""').replace(/(\\+)$/, '$1$1')}"` : arg;
+  if (platform === 'win32') return !arg || /[\s"&|<>^()%!]/.test(arg) ? `"${arg.replace(/(\\*)"/g, '$1$1""').replace(/(\\+)$/, '$1$1')}"` : arg;
   return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
