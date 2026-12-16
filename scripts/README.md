@@ -6,6 +6,7 @@
 |---|---|---|
 | `docs-check` | Индекс, шапки, битые ссылки и пути к коду, ссылки на скиллы; храповик по `docs/.docs-check-baseline.json` | `docs-authoring` |
 | `merge-gate` | Проверка по дереву «PR + свежая база» во временном worktree, затем слияние с `--match-head-commit` | `multi-agent-orchestration` §3.1 |
+| `remote-run` | Задание на стенде: код коммита + команда → журнал, `out/`, код выхода; адрес — из профиля машины | `remote-runner` |
 
 ```bash
 npx -y -p github:msultonzoda/agent-rules#<тег> docs-check                 # новые нарушения → код 1

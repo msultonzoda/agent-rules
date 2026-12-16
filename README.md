@@ -13,7 +13,7 @@
 | [`claude-plugin/`](claude-plugin/) | Плагин Claude Code `agent-rules`: хуки, проверяющие правила, агент `pr-reviewer`, команды приёмной, ревью и автономного режима |
 | [`install/`](install/) | Установка на компьютер и в облачное окружение |
 
-Скиллы: `docs-authoring`, `code-review`, `logging`, `tool-onboarding`, `test-driven-development`, `systematic-debugging`, `brainstorm`, `system-design`, `writing-plans`, `multi-agent-orchestration`. Когда какой открывать — таблица в конце [`AGENTS.md`](AGENTS.md).
+Скиллы: `docs-authoring`, `code-review`, `logging`, `tool-onboarding`, `test-driven-development`, `systematic-debugging`, `brainstorm`, `system-design`, `writing-plans`, `multi-agent-orchestration`, `remote-runner` (необязательный). Когда какой открывать — таблица в конце [`AGENTS.md`](AGENTS.md).
 
 ## Куда ставится
 
