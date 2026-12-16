@@ -57,10 +57,14 @@ bash ~/agent-rules/install/install.sh --plugins
 ## Обновление
 
 ```bash
-git -C ~/agent-rules pull
+bash ~/agent-rules/install/install.sh --update --plugins        # Linux, macOS
 ```
 
-Для Claude Code правила и скиллы читаются из клона; плагин обновляется командой `claude plugin marketplace update agent-rules` (новая версия — при росте `version` в `claude-plugin/.claude-plugin/plugin.json`). Для Codex и Antigravity текст копируется, поэтому после обновления запустите установщик ещё раз. Новые скиллы тоже подключаются повторным запуском.
+```powershell
+powershell -ExecutionPolicy Bypass -File ~\agent-rules\install\install.ps1 -Update -Plugins
+```
+
+Одна команда: `git pull --ff-only` клона, повторная установка (свежий текст правил для Codex и Antigravity, ссылки на новые скиллы, удаление ссылок на удалённые) и `claude plugin marketplace update` для `agent-rules` и `ponytail`. Новая версия плагина видна при росте `version` в `claude-plugin/.claude-plugin/plugin.json`; забыть её поднять не даёт тест `scripts/plugin-version.test.mjs`.
 
 ## Версии
 

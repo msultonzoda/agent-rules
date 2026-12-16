@@ -2,12 +2,20 @@
 #   powershell -ExecutionPolicy Bypass -File install\install.ps1            всё
 #   powershell -ExecutionPolicy Bypass -File install\install.ps1 -Claude    только Claude Code
 #   powershell -ExecutionPolicy Bypass -File install\install.ps1 -Plugins   дополнительно плагины agent-rules (из этого клона) и ponytail
+#   powershell -ExecutionPolicy Bypass -File install\install.ps1 -Update    git pull клона, затем установка с теми же ключами и обновление плагинов
 # Повторный запуск безопасен: заменяется только блок между метками agent-rules.
 # Скиллы подключаются точками соединения (junction): права администратора не нужны.
-param([switch]$Claude, [switch]$Plugins)
+param([switch]$Claude, [switch]$Plugins, [switch]$Update, [switch]$Refresh)
 $ErrorActionPreference = 'Stop'
 
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ($Update) {
+  git -C $Repo pull --ff-only
+  if ($LASTEXITCODE -ne 0) { throw 'git pull --ff-only failed' }
+  # The script may have changed: run the new version.
+  & $PSCommandPath -Claude:$Claude -Plugins:$Plugins -Refresh
+  exit $LASTEXITCODE
+}
 $Begin = '<!-- agent-rules:begin -->'
 $End = '<!-- agent-rules:end -->'
 $Utf8 = New-Object System.Text.UTF8Encoding $false
@@ -16,8 +24,10 @@ function Write-Block([string]$File, [string]$Content) {
   New-Item -ItemType Directory -Force -Path (Split-Path $File) | Out-Null
   $kept = New-Object System.Collections.Generic.List[string]
   if (Test-Path -LiteralPath $File) {
+    $all = [System.IO.File]::ReadAllLines($File, $Utf8)
+    if ($all -contains $Begin -and $all -notcontains $End) { throw "${File} has ${Begin} without ${End}: fix it by hand, otherwise the text after the marker is lost" }
     $skip = $false
-    foreach ($line in [System.IO.File]::ReadAllLines($File, $Utf8)) {
+    foreach ($line in $all) {
       if ($line -eq $Begin) { $skip = $true; continue }
       if ($line -eq $End) { $skip = $false; continue }
       if (-not $skip) { $kept.Add($line) }
@@ -34,12 +44,20 @@ function Write-Block([string]$File, [string]$Content) {
 
 function Link-Skills([string]$Dir) {
   New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+  # Links to skills removed from the repo.
+  foreach ($item in Get-ChildItem -Force $Dir | Where-Object { $_.LinkType -in @('Junction', 'SymbolicLink') }) {
+    $dest = [string]$item.Target
+    if ($dest.StartsWith((Join-Path $Repo 'skills')) -and -not (Test-Path -LiteralPath $dest)) {
+      [System.IO.Directory]::Delete($item.FullName)
+      Write-Host "  removed stale link $($item.FullName)"
+    }
+  }
   foreach ($skill in Get-ChildItem -Directory (Join-Path $Repo 'skills')) {
     $target = Join-Path $Dir $skill.Name
     if (Test-Path -LiteralPath $target) {
       $item = Get-Item -LiteralPath $target -Force
       if ($item.LinkType -in @('Junction', 'SymbolicLink')) {
-        cmd /c rmdir "$target" | Out-Null
+        [System.IO.Directory]::Delete($target)
       } else {
         Write-Warning "skipped $target : a directory of your own already exists there"
         continue
@@ -76,7 +94,7 @@ if ($Plugins) {
   $ErrorActionPreference = 'Continue'
   Write-Host 'Plugins agent-rules and ponytail'
   if (Get-Command claude -ErrorAction SilentlyContinue) {
-    # The agent-rules marketplace is this clone: the plugin updates with git pull.
+    # The agent-rules marketplace is this clone; a new plugin version arrives with marketplace update (done by -Update).
     claude plugin marketplace add $Repo
     claude plugin install agent-rules@agent-rules
     if ($LASTEXITCODE -ne 0) { Write-Warning 'agent-rules not installed: install it inside a Claude Code session, see README' }
@@ -87,6 +105,13 @@ if ($Plugins) {
   } else {
     Write-Warning 'claude CLI not found: install the plugin inside a Claude Code session, see README'
   }
+}
+
+if ($Refresh -and (Get-Command claude -ErrorAction SilentlyContinue)) {
+  $ErrorActionPreference = 'Continue'
+  Write-Host 'Updating plugins'
+  claude plugin marketplace update agent-rules
+  claude plugin marketplace update ponytail
 }
 
 Write-Host 'Done. Rules apply to new sessions.'
