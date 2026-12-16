@@ -125,6 +125,7 @@ const cases = [
   [main, 'git commit -m "$(cat <<\'EOF\'\nтекст\nEOF\n)"', 2],
   [feature, 'git commit -m "$(cat <<\'EOF\'\nтекст про main\nEOF\n)"', 0],
   // обходы из ревью 16.12
+  [feature, "cat > f <<'EOF'\nтекст\ngit push origin main\nссылка на `x`\nEOF", 0],
   [main, 'if true; then git commit -m x; fi', 2],
   [main, 'for f in a; do git commit -m "$f"; done', 2],
   [main, '! git commit -m x', 2],

@@ -41,9 +41,9 @@ const CLOSE = '\u0002';
 function steps(command) {
   const quoted = [];
   // Тело heredoc — данные; остаток строки после `<<EOF` — команда, его оставляем.
-  // Продолжение строки: `\` в bash и обратный апостроф в PowerShell перед переводом строки.
-  let s = command.replace(/[\\`]\r?\n/g, ' ');
-  s = s.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\s|$)/g, ' $3 ');
+  let s = command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\s|$)/g, ' $3 ');
+  // Продолжение строки: `\` в bash и обратный апостроф в PowerShell перед переводом строки (после heredoc: его тело — данные).
+  s = s.replace(/[\\`]\r?\n/g, ' ');
   s = s.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g, (_, d, q) => {
     quoted.push(d ?? q);
     return ` \u0000${quoted.length - 1}\u0000 `;
@@ -114,6 +114,7 @@ function checkGit(args, dir, branchOf, candidates) {
 }
 
 // Слова, после которых идёт сама команда: обёртки и ключевые слова оболочки.
+// shortcut: ключи обёрток (`xargs -n1 git …`) не пропускаются; ранний барьер, настоящий — правило ветки на GitHub.
 const WRAPPERS = new Set(['&', 'env', 'command', 'sudo', 'nohup', 'time', 'exec', 'builtin', 'xargs', 'if', 'then', 'else', 'elif', 'while', 'until', 'do', '!']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'pwsh', 'powershell', 'cmd']);
 const WRITE_METHODS = new Set(['PUT', 'PATCH', 'POST', 'DELETE']);
@@ -129,7 +130,8 @@ function checkGh(words) {
   const hit = words.some((w) => /\/pulls\/\d+\/merge\b|git\/refs\/heads\/(main|master)\b|^branch=(main|master)$|^base=(main|master)$/.test(w));
   // /contents/ без branch= пишет в ветку по умолчанию, то есть в основную.
   const contents = words.some((w) => /\/contents\//.test(w)) && !words.some((w) => /^branch=/.test(w));
-  return hit || contents ? 'gh api пишет в основную ветку или сливает PR мимо гейта' : null;
+  if (contents) return 'gh api /contents/ без branch= пишет в основную ветку (передайте -f branch=<ветка>)';
+  return hit ? 'gh api пишет в основную ветку или сливает PR мимо гейта' : null;
 }
 
 /** Причина отказа для всей команды или null. */
