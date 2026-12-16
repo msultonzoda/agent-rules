@@ -26,6 +26,8 @@ while lock; do
     rm -f "$q"
     timeout "${JOB_TIMEOUT:-4h}" bash "$job/run.sh" > "$job/log" 2>&1
     echo $? > "$job/exit.tmp" && mv "$job/exit.tmp" "$job/exit"
+    # Код уже в клоне и удалён с ним; на стенде остаются только журнал и out/.
+    rm -f "$job/src.bundle"
   done
   rm -rf "$LOCK"
   trap - EXIT

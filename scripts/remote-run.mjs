@@ -55,7 +55,7 @@ export function runScript(id, sha) {
     `WORK="\${AGENT_JOBS_WORK:-$HOME/agent-jobs-work}/${id}"`,
     'trap \'cd / && rm -rf "$WORK"\' EXIT',
     'rm -rf "$WORK" && mkdir -p "$WORK" "$JOB/out" || exit 97',
-    `git clone -q "$JOB/src.bundle" "$WORK" && cd "$WORK" && git checkout -q ${sha} || exit 97`,
+    `git -c advice.detachedHead=false clone -q "$JOB/src.bundle" "$WORK" && cd "$WORK" && git checkout -q ${sha} || exit 97`,
     'export JOB_OUT="$JOB/out"',
     'bash "$JOB/cmd.sh"',
     '',

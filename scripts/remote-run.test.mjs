@@ -76,6 +76,8 @@ test('run: код из коммита, журнал и out/ возвращают
   assert.match(log, /commit-subject/);
   assert.equal(fs.readFileSync(path.join(local, 'out', 'r.txt'), 'utf8').trim(), 'ok');
   assert.ok(!fs.existsSync(path.join(work, jobs.at(-1))), 'рабочий каталог на стенде убран');
+  assert.ok(!fs.existsSync(path.join(stand, 'jobs', jobs.at(-1), 'src.bundle')), 'пакет с кодом на стенде удалён');
+  assert.doesNotMatch(log, /detached HEAD/);
   fs.rmSync(local, { recursive: true, force: true });
 });
 
