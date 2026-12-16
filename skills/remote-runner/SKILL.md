@@ -87,6 +87,7 @@ Host stand-vpn
    - Linux: `"start": "setsid -f bash <root>/dispatch.sh </dev/null >/dev/null 2>&1"`.
    - Windows с WSL: `wsl` из SSH-сессии после перезагрузки может отвечать «Отказано в доступе», поэтому диспетчер запускает задача планировщика в сессии пользователя: `schtasks /create /tn agent-jobs /sc once /st 00:00 /ru <пользователь> /it /tr "\"C:\Program Files\WSL\wsl.exe\" -- bash /mnt/c/ProgramData/agent-jobs/dispatch.sh"`, а `"start": "schtasks /run /tn agent-jobs"`. Рабочие клоны WSL кладёт в свой `$HOME` (быстрее, чем `/mnt/c`).
    - Windows без WSL (выключена виртуализация в BIOS): то же через Git for Windows — `/tr "\"C:\Program Files\Git\bin\bash.exe\" /c/ProgramData/agent-jobs/dispatch.sh"`, ключ `/ru` можно опустить (текущий пользователь). Задания идут в Git Bash: Docker и Linux-инструментов нет.
+   - Есть ли виртуализация: `(Get-CimInstance Win32_ComputerSystem).HypervisorPresent` или работающий `wsl -l -v`. `VirtualizationFirmwareEnabled=False` у `Win32_Processor` при работающем гипервизоре — норма, а не выключенный BIOS: владельца в BIOS по ней не отправлять.
 5. Проверка: `remote-run run <стенд> -- "git log -1 --format=%h && uname -a"` даёт код 0.
 
 Автовход без пароля и отключение обновлений ради стенда — только явным решением владельца: это ослабляет защиту машины в сети.
