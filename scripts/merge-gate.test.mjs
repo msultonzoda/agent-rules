@@ -73,6 +73,9 @@ test('команда проверки: одно слово — строка об
   // Настоящий запуск: аргумент с пробелами и && доходит до программы целым.
   const { check } = parseArgs(['1', '--', process.execPath, '-e', 'process.exit(process.argv[1] === "a && b" ? 0 : 9)', 'a && b']);
   assert.equal(realDeps.run(check, process.cwd()), 0);
+  const tricky = 'a\\"b && c\\';
+  const t = parseArgs(['1', '--', process.execPath, '-e', `process.exit(process.argv[1] === ${JSON.stringify(tricky)} ? 0 : 9)`, tricky]);
+  assert.equal(realDeps.run(t.check, process.cwd()), 0);
 });
 
 test('зелёная проверка: PR слит, коммит в origin/main, worktree убран', () => {
