@@ -9,7 +9,8 @@
  *   2. Голова PR, полученная fetch, совпадает с headRefOid из GitHub.
  *   3. Во временном worktree голова PR сливается со свежей базой; конфликт — отказ.
  *   4. Команда проверки идёт в этом worktree; читается её собственный код выхода.
- *   5. Ни голова PR, ни база не сдвинулись за время проверки; слияние с --match-head-commit (без --dry-run).
+ *   5. Голова PR не сдвинулась за время проверки; база сдвинулась — только не задев файлов PR (иначе отказ);
+ *      слияние с --match-head-commit (без --dry-run).
  *   6. Проверенный коммит есть в origin/<база>.
  * Коды выхода: 0 — проверка прошла (и PR слит без --dry-run); 1 — гейт не пройден; 2 — ошибка запуска.
  */
@@ -98,10 +99,16 @@ export function gate({ pr, dryRun, check }, deps = realDeps, cwd = process.cwd()
 
   const after = prInfo(deps, pr, cwd);
   if (after.headRefOid !== info.headRefOid) throw new GateError(`голова PR сдвинулась во время проверки: ${after.headRefOid}`);
-  // Иначе слияние соединит PR с базой, которую проверка не видела (два PR, зелёные по отдельности).
   must(deps.git(['fetch', '--quiet', 'origin', main], cwd), 'git fetch');
   const baseNow = must(deps.git(['rev-parse', `origin/${main}`], cwd), 'git rev-parse');
-  if (baseNow !== base) throw new GateError(`${main} сдвинулась во время проверки (${baseNow.slice(0, 9)}): запусти гейт заново`);
+  if (baseNow !== base) {
+    // Новые коммиты базы вне файлов PR не дают текстового конфликта; смысловой ловит суточный полный прогон основной ветки.
+    const names = (args) => new Set(must(deps.git(['diff', '--name-only', '--no-renames', ...args], cwd), 'git diff').split('\n').filter(Boolean));
+    const prFiles = names([`${base}...${info.headRefOid}`]);
+    const touched = [...names([base, baseNow])].filter((f) => prFiles.has(f));
+    if (touched.length) throw new GateError(`${main} сдвинулась во время проверки и задела файлы PR (${touched.join(', ')}): запусти гейт заново`);
+    deps.log(`${main} сдвинулась до ${baseNow.slice(0, 9)}, файлы PR не задеты: сливаю без нового прогона`);
+  }
   if (dryRun) {
     deps.log('--dry-run: проверка прошла, PR не сливался');
     return 0;

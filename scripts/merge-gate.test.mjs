@@ -124,17 +124,29 @@ test('голова сдвинулась во время проверки — о�
   assert.ok(!calls.some((c) => c.startsWith('pr merge')));
 });
 
-test('база сдвинулась во время проверки — отказ, слияния нет', () => {
-  const s = setup();
-  const { deps, calls } = fakeGh(s, openPr(s.head));
+function moveBase(s, file) {
   const other = path.join(s.root, 'other');
-  const run = () => {
+  return () => {
     execFileSync('git', ['clone', '-q', s.origin, other]);
-    git(other, 'commit', '-q', '--allow-empty', '-m', 'соседний PR слит');
+    fs.writeFileSync(path.join(other, file), 'сосед\n');
+    git(other, 'add', '.');
+    git(other, 'commit', '-q', '-m', 'соседний PR слит');
     git(other, 'push', '-q', 'origin', 'HEAD:main');
     return 0;
   };
-  assert.throws(() => gate({ pr: '1', dryRun: false, check: 'x' }, { ...deps, run }, s.work), /сдвинулась во время проверки/);
+}
+
+test('база сдвинулась во время проверки, файлы PR не задеты — слит без нового прогона', () => {
+  const s = setup();
+  const { deps, calls } = fakeGh(s, openPr(s.head));
+  assert.equal(gate({ pr: '1', dryRun: false, check: 'x' }, { ...deps, run: moveBase(s, 'c.txt') }, s.work), 0);
+  assert.ok(calls.some((c) => c.startsWith('pr merge')));
+});
+
+test('база сдвинулась во время проверки и задела файлы PR — отказ, слияния нет', () => {
+  const s = setup();
+  const { deps, calls } = fakeGh(s, openPr(s.head));
+  assert.throws(() => gate({ pr: '1', dryRun: false, check: 'x' }, { ...deps, run: moveBase(s, 'b.txt') }, s.work), /b\.txt/);
   assert.ok(!calls.some((c) => c.startsWith('pr merge')));
 });
 
