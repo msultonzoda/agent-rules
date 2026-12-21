@@ -10,6 +10,7 @@
 | `commands/review-pr.md` | `/agent-rules:review-pr` — ревью ветки или PR | `code-review` |
 | `commands/triage.md` | `/agent-rules:triage` — приёмная: входящее в issues | `writing-plans` |
 | `commands/autonomous.md` | `/agent-rules:autonomous` — автономный режим штаба | `multi-agent-orchestration` |
+| `commands/new-project.md` | `/agent-rules:new-project` — подключить проект: документы, защита ветки, метки, доска, приёмная, штаб | `AGENTS.md` §1, §7–8 |
 | `commands/digest.md` | `/agent-rules:digest` — сводка владельцу: слито, ждёт решения, риски | `AGENTS.md` §10, `multi-agent-orchestration` §5 |
 
 У проекта может быть свой агент или команда с тем же именем: тогда работает проектная, а плагинная доступна с префиксом `agent-rules:`. Особенности проекта пишутся в его `AGENTS.md`, а не копией файла плагина.
