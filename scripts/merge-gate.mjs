@@ -5,7 +5,8 @@
  *   npx -y -p github:msultonzoda/agent-rules#<тег> merge-gate <номер PR> [--dry-run] [--recheck "<быстрая проверка>"] -- <команда проверки>
  *
  * Запускается из каталога репозитория проекта. Порядок:
- *   1. PR открыт, не черновик, база — основная ветка; нет открытого issue с меткой «основная-красная».
+ *   1. PR открыт, не черновик, база — основная ветка; нет открытого issue с меткой «основная-красная»,
+ *      кроме тех, что PR закрывает (проверяется и перед слиянием).
  *   2. Голова PR, полученная fetch, совпадает с headRefOid из GitHub.
  *   3. Во временном worktree голова PR сливается со свежей базой; конфликт — отказ.
  *   4. Команда проверки идёт в этом worktree; читается её собственный код выхода.
@@ -47,6 +48,7 @@ export function parseArgs(argv) {
   const check = (words.length === 1 ? words[0] : words.map((w) => shellQuote(w)).join(' ')).trim();
   const r = head.indexOf('--recheck');
   const recheck = r < 0 ? undefined : head.splice(r, 2)[1];
+  if (recheck?.startsWith('--')) throw new GateError(USAGE, 2);
   const pr = head.find((a) => /^#?\d+$/.test(a));
   if (!pr || !check || (r >= 0 && !recheck)) throw new GateError(USAGE, 2);
   return { pr: pr.replace('#', ''), dryRun: head.includes('--dry-run'), check, ...(recheck && { recheck }) };
@@ -71,7 +73,7 @@ function must(r, what) {
 }
 
 function prInfo(deps, pr, cwd) {
-  const out = must(deps.gh(['pr', 'view', pr, '--json', 'state,isDraft,baseRefName,headRefName,headRefOid'], cwd), 'gh pr view');
+  const out = must(deps.gh(['pr', 'view', pr, '--json', 'state,isDraft,baseRefName,headRefName,headRefOid,closingIssuesReferences'], cwd), 'gh pr view');
   return JSON.parse(out);
 }
 
@@ -95,13 +97,20 @@ function checkTree(deps, cwd, { pr, head, base, main, command }) {
 
 const MAX_RECHECKS = 3;
 
+// Красная основная останавливает слияния; пропускается только PR, который закрывает этот issue (починка).
+function assertMainGreen(deps, cwd, main, info) {
+  const fixes = new Set((info.closingIssuesReferences || []).map((i) => i.number));
+  const red = JSON.parse(must(deps.gh(['issue', 'list', '--label', RED_LABEL, '--state', 'open', '--json', 'number'], cwd), 'gh issue list'))
+    .filter((i) => !fixes.has(i.number));
+  if (red.length) throw new GateError(`${main} красная (issue ${red.map((i) => `#${i.number}`).join(', ')} с меткой ${RED_LABEL}): сначала почини её`);
+}
+
 export function gate({ pr, dryRun, check, recheck }, deps = realDeps, cwd = process.cwd()) {
   const info = prInfo(deps, pr, cwd);
   if (info.state !== 'OPEN' || info.isDraft) throw new GateError(`PR ${pr} не открыт или черновик (${info.state})`);
   const main = must(deps.gh(['repo', 'view', '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name'], cwd), 'gh repo view');
   if (info.baseRefName !== main) throw new GateError(`база PR ${info.baseRefName}, а основная ветка ${main}`);
-  const red = JSON.parse(must(deps.gh(['issue', 'list', '--label', RED_LABEL, '--state', 'open', '--json', 'number'], cwd), 'gh issue list'));
-  if (red.length) throw new GateError(`${main} красная (issue ${red.map((i) => `#${i.number}`).join(', ')} с меткой ${RED_LABEL}): сначала почини её`);
+  assertMainGreen(deps, cwd, main, info);
 
   must(deps.git(['fetch', '--quiet', 'origin', main, info.headRefName], cwd), 'git fetch');
   const fetched = must(deps.git(['rev-parse', `origin/${info.headRefName}`], cwd), 'git rev-parse');
@@ -118,6 +127,7 @@ export function gate({ pr, dryRun, check, recheck }, deps = realDeps, cwd = proc
   const names = (args) => new Set(must(deps.git(['diff', '--name-only', '--no-renames', ...args], cwd), 'git diff').split('\n').filter(Boolean));
   const prFiles = names([`${base}...${info.headRefOid}`]);
   for (let checked = base, n = 0; ; n++) {
+    assertMainGreen(deps, cwd, main, info);
     must(deps.git(['fetch', '--quiet', 'origin', main], cwd), 'git fetch');
     const now = must(deps.git(['rev-parse', `origin/${main}`], cwd), 'git rev-parse');
     if (now === checked) break;

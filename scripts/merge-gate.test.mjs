@@ -63,6 +63,7 @@ test('аргументы', () => {
   assert.throws(() => parseArgs(['12']), (e) => e instanceof GateError && e.code === 2);
   assert.deepEqual(parseArgs(['--recheck', 'tsc -b', '12', '--', 'npm test']), { pr: '12', dryRun: false, check: 'npm test', recheck: 'tsc -b' });
   assert.throws(() => parseArgs(['12', '--recheck', '--', 'x']), (e) => e.code === 2);
+  assert.throws(() => parseArgs(['12', '--recheck', '--dry-run', '--', 'x']), (e) => e.code === 2);
 });
 
 test('команда проверки: одно слово — строка оболочки, несколько — каждое в кавычках', () => {
@@ -129,9 +130,11 @@ test('голова сдвинулась во время проверки — о�
 
 function moveBase(s, file) {
   const other = path.join(s.root, 'other');
+  let n = 0;
   return () => {
-    execFileSync('git', ['clone', '-q', s.origin, other]);
-    fs.writeFileSync(path.join(other, file), 'сосед\n');
+    if (!fs.existsSync(other)) execFileSync('git', ['clone', '-q', s.origin, other]);
+    const name = file === 'c.txt' ? `c${n++}.txt` : file;
+    fs.writeFileSync(path.join(other, name), 'сосед\n');
     git(other, 'add', '.');
     git(other, 'commit', '-q', '-m', 'соседний PR слит');
     git(other, 'push', '-q', 'origin', 'HEAD:main');
@@ -152,7 +155,7 @@ test('база сдвинулась вне файлов PR, --recheck по но�
   const seen = [];
   const move = moveBase(s, 'c.txt');
   const run = (cmd, cwd) => {
-    seen.push([cmd, fs.existsSync(path.join(cwd, 'c.txt'))]);
+    seen.push([cmd, fs.existsSync(path.join(cwd, 'c0.txt'))]);
     return cmd === 'full' ? move() : 0;
   };
   assert.equal(gate({ pr: '1', dryRun: false, check: 'full', recheck: 'quick' }, { ...deps, run }, s.work), 0);
@@ -167,6 +170,31 @@ test('--recheck красный — отказ, слияния нет', () => {
   const run = (cmd) => (cmd === 'full' ? move() : 4);
   assert.throws(() => gate({ pr: '1', dryRun: false, check: 'full', recheck: 'quick' }, { ...deps, run }, s.work), /перепроверка не прошла \(код 4\)/);
   assert.ok(!calls.some((c) => c.startsWith('pr merge')));
+});
+
+test('база сдвигается на каждой перепроверке — отказ после трёх', () => {
+  const s = setup();
+  const { deps, calls } = fakeGh(s, openPr(s.head));
+  const move = moveBase(s, 'c.txt');
+  let rechecks = 0;
+  const run = (cmd) => { if (cmd === 'quick') rechecks++; return move(); };
+  assert.throws(() => gate({ pr: '1', dryRun: false, check: 'full', recheck: 'quick' }, { ...deps, run }, s.work), /быстрее перепроверки/);
+  assert.equal(rechecks, 3);
+  assert.ok(!calls.some((c) => c.startsWith('pr merge')));
+});
+
+test('основная покраснела во время проверки — отказ перед слиянием', () => {
+  const s = setup();
+  const red = [];
+  const { deps, calls } = fakeGh(s, openPr(s.head), { red });
+  assert.throws(() => gate({ pr: '1', dryRun: false, check: 'x' }, { ...deps, run: () => { red.push({ number: 9 }); return 0; } }, s.work), /#9/);
+  assert.ok(!calls.some((c) => c.startsWith('pr merge')));
+});
+
+test('PR, который закрывает issue красной основной, не останавливается', () => {
+  const s = setup();
+  const { deps } = fakeGh(s, () => ({ ...openPr(s.head)(), closingIssuesReferences: [{ number: 7 }] }), { red: [{ number: 7 }] });
+  assert.equal(gate({ pr: '1', dryRun: true, check: 'x' }, { ...deps, run: () => 0 }, s.work), 0);
 });
 
 test('основная красная — отказ до проверки', () => {
