@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "agent-rules",
-      "description": "Хуки основной ветки и явной модели, агент pr-reviewer, команды review-pr, triage, autonomous, digest.",
+      "description": "Хуки основной ветки и явной модели, агент pr-reviewer, команды review-pr, triage, autonomous, digest, new-project.",
       "source": "./claude-plugin",
       "category": "productivity"
     }
