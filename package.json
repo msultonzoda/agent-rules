@@ -7,7 +7,8 @@
   "bin": {
     "docs-check": "scripts/docs-check.mjs",
     "merge-gate": "scripts/merge-gate.mjs",
-    "remote-run": "scripts/remote-run.mjs"
+    "remote-run": "scripts/remote-run.mjs",
+    "ux-collect": "scripts/ux-collect.mjs"
   },
   "scripts": {
     "test": "node scripts/docs-check.mjs && node --test scripts/*.test.mjs && node claude-plugin/hooks/block-main-writes.test.mjs && node claude-plugin/hooks/require-model.test.mjs"

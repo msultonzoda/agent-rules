@@ -7,13 +7,13 @@
 | Путь | Что там |
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | Общие правила. Загружаются в каждую сессию, поэтому короткие |
-| [`scripts/`](scripts/) | Общие проверки, которые проект запускает по тегу через `npx`: `docs-check`, `merge-gate` |
+| [`scripts/`](scripts/) | Общие проверки, которые проект запускает по тегу через `npx`: `docs-check`, `merge-gate`, `ux-collect` |
 | [`skills/`](skills/) | Скиллы: подробности, которые загружаются только по задаче |
 | [`templates/`](templates/) | Каркас документации нового проекта: `AGENTS.md`, `CLAUDE.md`, индексы `docs/README.md` и `docs/adr/README.md` (`docs-adr-README.md`) |
 | [`claude-plugin/`](claude-plugin/) | Плагин Claude Code `agent-rules`: хуки, проверяющие правила, агент `pr-reviewer`, команды приёмной, ревью и автономного режима |
 | [`install/`](install/) | Установка на компьютер и в облачное окружение |
 
-Скиллы: `docs-authoring`, `code-review`, `logging`, `tool-onboarding`, `test-driven-development`, `systematic-debugging`, `brainstorm`, `system-design`, `writing-plans`, `multi-agent-orchestration`, `remote-runner` (необязательный). Когда какой открывать — таблица в конце [`AGENTS.md`](AGENTS.md).
+Скиллы: `docs-authoring`, `code-review`, `logging`, `tool-onboarding`, `test-driven-development`, `systematic-debugging`, `brainstorm`, `system-design`, `writing-plans`, `multi-agent-orchestration`, `remote-runner` (необязательный), `ux-audit`. Когда какой открывать — таблица в конце [`AGENTS.md`](AGENTS.md).
 
 ## Куда ставится
 
