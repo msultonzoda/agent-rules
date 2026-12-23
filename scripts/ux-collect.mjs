@@ -11,7 +11,7 @@
  * Снимаются все сочетания экранов, размеров и тем плана; другой набор или другая роль — отдельный план и отдельная папка.
  * minTarget — норма цели нажатия, задаётся в плане для телефона и планшета и включает касание; минимум WCAG 24 px проверяет axe всегда.
  * storage — сохранённый вход Playwright (storageState); после прогона файл обновляется, чтобы продлённый сеанс не пропал.
- *   Продукт стёр часть входа (вышел из системы) — файл остаётся прежним, итог об этом предупреждает.
+ *   Что продукт за прогон стёр (вышел из системы, сбросил фильтр), возвращается в файл из прежнего, итог об этом предупреждает.
  *   Войти один раз: npx playwright open --save-storage=<файл> <адрес>. Это ключ от системы: лежит вне git.
  * readonly: true — запись обрывается и попадает в blocked: всё, кроме GET, HEAD и OPTIONS, и WebSocket страницы. Обязателен на боевом контуре.
  *   Чтобы запись не ушла мимо, в странице отключены SharedWorker, fetchLater, window.open и события ухода (pagehide, beforeunload и другие).
@@ -88,14 +88,26 @@ async function blockWrites(context, { base, allow = [] }, blocked) {
   });
 }
 
-/** Вход обновляется, только если в нём осталось всё прежнее: иначе прогон стёр бы ещё действующий сеанс. */
+/** Сохраняет продлённый вход; то, что продукт стёр (вышел из системы, сбросил фильтр), возвращает из прежнего файла. */
 async function saveStorage(context, file) {
-  const keys = (s) => [...s.cookies.map((c) => `${c.domain} ${c.name}`), ...s.origins.flatMap((o) => o.localStorage.map((i) => `${o.origin} ${i.name}`))];
+  const old = JSON.parse(fs.readFileSync(file, 'utf8'));
   const state = await context.storageState();
-  const now = new Set(keys(state));
-  const complete = keys(JSON.parse(fs.readFileSync(file, 'utf8'))).every((k) => now.has(k));
-  if (complete) fs.writeFileSync(file, JSON.stringify(state));
-  return complete;
+  let restored = false;
+  const restore = (from, to, same) => {
+    for (const item of from.filter((x) => !to.some((y) => same(x, y)))) {
+      to.push(item);
+      restored = true;
+    }
+  };
+  const alive = old.cookies.filter((c) => c.expires === undefined || c.expires === -1 || c.expires * 1000 > Date.now());
+  restore(alive, state.cookies, (x, y) => x.name === y.name && x.domain === y.domain && x.path === y.path);
+  for (const { origin, localStorage } of old.origins) {
+    let now = state.origins.find((o) => o.origin === origin);
+    if (!now) state.origins.push((now = { origin, localStorage: [] }));
+    restore(localStorage, now.localStorage, (x, y) => x.name === y.name);
+  }
+  fs.writeFileSync(file, JSON.stringify(state));
+  return restored;
 }
 
 async function doStep(page, step) {
@@ -199,7 +211,7 @@ export async function collect(plan, out, tools) {
   const failed = [];
   const images = new Map();
   const sameThemes = [];
-  let storageKept = false;
+  let storageRestored = false;
   const browser = await tools.chromium.launch({ headless: true });
   try {
     for (const viewport of plan.viewports ?? ['1440x900']) {
@@ -220,25 +232,25 @@ export async function collect(plan, out, tools) {
             failed.push({ file, error: String(e).split('\n')[0], blocked: brief(blocked.splice(0)) });
           }
         }
-        if (plan.storage && !(await saveStorage(context, plan.storage))) storageKept = true;
+        if (plan.storage && (await saveStorage(context, plan.storage))) storageRestored = true;
         await context.close();
       }
     }
   } finally {
     await browser.close();
   }
-  const result = { failed, sameThemes, storageKept, shots };
+  const result = { failed, sameThemes, storageRestored, shots };
   fs.writeFileSync(path.join(out, 'metrics.json'), JSON.stringify(result, null, 1));
   return result;
 }
 
 async function main([planFile, flag, out]) {
   if (!planFile || flag !== '--out' || !out) throw new Error('запуск: ux-collect <план.json> --out <папка>');
-  const { shots, failed, sameThemes, storageKept } = await collect(JSON.parse(fs.readFileSync(planFile, 'utf8')), out, loadTools());
+  const { shots, failed, sameThemes, storageRestored } = await collect(JSON.parse(fs.readFileSync(planFile, 'utf8')), out, loadTools());
   console.log(`ux-collect: снято ${shots.length}, не снято ${failed.length}; замеры — ${path.join(out, 'metrics.json')}`);
   for (const f of failed) console.log(`  не снято ${f.file}: ${f.error}`);
   if (sameThemes.length) console.log(`  темы выглядят одинаково, проверьте переключение: ${sameThemes.join('; ')}`);
-  if (storageKept) console.log('  продукт стёр часть входа: файл storage оставлен прежним, проверьте, не вышел ли он из системы');
+  if (storageRestored) console.log('  продукт стёр часть сохранённого входа, она возвращена в файл storage: проверьте, не вышел ли он из системы');
   return failed.length ? 1 : 0;
 }
 

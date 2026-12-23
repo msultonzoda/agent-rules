@@ -189,16 +189,17 @@ test('readonly: запись при закрытии, из SharedWorker, нов�
   for (const w of ['POST /hide', 'POST /shared', 'POST /popup', 'UPGRADE /ws']) assert.ok(writes().includes(w), `без readonly ${w} должен доходить, иначе проверка пустая: ${writes()}`);
 });
 
-test('вход, который продукт стёр, остаётся в файле прежним', browser, async () => {
-  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>т</title><script>localStorage.clear()</script>')).listen(0);
+test('стёртое продуктом возвращается в файл входа, продлённое сохраняется', browser, async () => {
+  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>т</title><script>localStorage.removeItem("token"); localStorage.refresh = "new"</script>')).listen(0);
   after(() => server.close());
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ux-collect-'));
   after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const base = `http://localhost:${server.address().port}`;
   const storage = path.join(dir, 'state.json');
-  const saved = JSON.stringify({ cookies: [], origins: [{ origin: base, localStorage: [{ name: 'token', value: 'вход' }] }] });
+  const saved = JSON.stringify({ cookies: [], origins: [{ origin: base, localStorage: [{ name: 'token', value: 'вход' }, { name: 'refresh', value: 'старый' }] }] });
   fs.writeFileSync(storage, saved);
   const r = await collect({ base, storage, viewports: ['800x600'], themes: ['light'], wait: 0, screens: [{ name: 'a' }] }, path.join(dir, 'out'), tools);
-  assert.equal(r.storageKept, true);
-  assert.equal(fs.readFileSync(storage, 'utf8'), saved);
+  assert.equal(r.storageRestored, true);
+  const kept = Object.fromEntries(JSON.parse(fs.readFileSync(storage, 'utf8')).origins[0].localStorage.map((i) => [i.name, i.value]));
+  assert.deepEqual(kept, { token: 'вход', refresh: 'new' });
 });
