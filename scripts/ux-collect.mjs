@@ -7,7 +7,7 @@
  * План: { "base": "http://localhost:5173/", "storage": "state.json", "viewports": ["390x844"], "themes": ["light","dark"],
  *         "minTarget": 44, "wait": 500, "timeout": 15000,
  *         "screens": [{ "name": "s01", "path": "moderation", "steps": [{ "click": "#more" }, { "wait": ".menu" }] }] }
- * Шаги: click, wait, scroll — селектор Playwright; press — клавиша; fill — [селектор, текст].
+ * Шаги: click, wait (появилось), gone (исчезло, например индикатор загрузки), scroll — селектор Playwright; press — клавиша; fill — [селектор, текст].
  * Снимаются все сочетания экранов, размеров и тем плана; другой набор или другая роль — отдельный план и отдельная папка.
  * minTarget — норма цели нажатия, задаётся в плане для телефона и планшета и включает касание; минимум WCAG 24 px проверяет axe всегда.
  * storage — сохранённый вход Playwright (storageState); после прогона файл обновляется, чтобы продлённый сеанс не пропал.
@@ -22,7 +22,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const STEPS = ['click', 'wait', 'scroll', 'press', 'fill'];
+const STEPS = ['click', 'wait', 'gone', 'scroll', 'press', 'fill'];
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const MAX_NODES = 20;
 
@@ -76,6 +76,7 @@ async function doStep(page, step) {
   const [[kind, arg]] = Object.entries(step);
   if (kind === 'click') await page.click(arg);
   if (kind === 'wait') await page.waitForSelector(arg);
+  if (kind === 'gone') await page.waitForSelector(arg, { state: 'hidden' });
   if (kind === 'scroll') await page.locator(arg).first().scrollIntoViewIfNeeded();
   if (kind === 'press') await page.keyboard.press(arg);
   if (kind === 'fill') await page.fill(arg[0], arg[1]);

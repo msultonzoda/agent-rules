@@ -78,8 +78,9 @@ test('шаги, цель нажатия, обрезка, прокрутка ст
       <p id="cut" style="width:40px;overflow:hidden;white-space:nowrap">Очень длинная подпись</p>
       <button id="nested" style="width:60px;height:50px;overflow:hidden;white-space:nowrap"><span>Длинная подпись внутри</span></button>
       <div id="tall" style="height:20px;overflow:hidden">один<br>два<br>три</div><span style="position:absolute;width:1px;height:1px;overflow:hidden">для диктора</span>
-      <div id="scroll" style="height:20px;overflow:auto">один<br>два<br>три</div><div style="width:900px;height:1px"></div>` },
-    { minTarget: 44, viewports: ['390x700'], screens: [{ name: 'menu', path: 'a.html', steps: [{ click: '#open' }, { wait: '#small' }] }] },
+      <div id="scroll" style="height:20px;overflow:auto">один<br>два<br>три</div><div style="width:900px;height:1px"></div>
+      <p id="load">Загрузка</p><script>setTimeout(() => load.remove(), 300)</script>` },
+    { minTarget: 44, viewports: ['390x700'], screens: [{ name: 'menu', path: 'a.html', steps: [{ click: '#open' }, { wait: '#small' }, { gone: '#load' }] }] },
   );
   assert.deepEqual(shots[0].smallTargets, { total: 1, items: [{ target: '#small', name: '×', width: 30, height: 30 }] });
   assert.deepEqual(shots[0].clipped.items.map((t) => t.target), ['#cut', '#nested', '#tall', '#tall']);
