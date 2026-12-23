@@ -10,7 +10,10 @@
  * Шаги: click, wait, scroll — селектор Playwright; press — клавиша; fill — [селектор, текст].
  * Снимаются все сочетания экранов, размеров и тем плана; другой набор или другая роль — отдельный план и отдельная папка.
  * minTarget — норма цели нажатия, задаётся в плане для телефона и планшета и включает касание; минимум WCAG 24 px проверяет axe всегда.
- * storage — сохранённый вход Playwright (storageState); в нём сеанс, в git не кладётся.
+ * storage — сохранённый вход Playwright (storageState); после прогона файл обновляется, чтобы продлённый сеанс не пропал.
+ *   Войти один раз: npx playwright open --save-storage=<файл> <адрес>. Это ключ от системы: лежит вне git.
+ * readonly: true — на сервер уходят только GET, HEAD и OPTIONS; остальное обрывается и попадает в blocked.
+ *   allow — точные пути, которым запись разрешена, например продление сеанса: ["/api/v1/auth/refresh"]. Обязателен на боевом контуре.
  * Playwright и axe-core берутся из проекта, иначе из пакетов npx. Браузер — встроенный Chromium, не системный Chrome.
  * Итог: PNG в исходном масштабе и metrics.json; в списках total — сколько всего, items — первые 20. Коды выхода: 0 — всё снято; 1 — есть неснятые экраны; 2 — ошибка плана или запуска.
  */
@@ -53,7 +56,20 @@ export function checkPlan(plan) {
   }
   for (const v of plan.viewports ?? []) need(/^\d+x\d+$/.test(v), `размер «${v}»: ШИРИНАxВЫСОТА`);
   need(plan.minTarget === undefined || plan.minTarget > 0, 'minTarget — число пикселей больше нуля');
+  need([undefined, true, false].includes(plan.readonly), 'readonly — true или false');
+  need((plan.allow ?? []).every((p) => /^\/[^*?]+$/.test(p)), 'allow — точные пути от корня, без * и ?');
   for (const t of plan.themes ?? []) need(['light', 'dark'].includes(t), `тема «${t}»: light или dark`);
+}
+
+/** Запись обрывается до отправки, в том числе из новых вкладок; разрешены чтение и точные пути из allow. */
+async function blockWrites(context, allow, blocked) {
+  await context.route('**/*', (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method()) || allow.includes(pathname)) return route.continue();
+    blocked.push(`${request.method()} ${pathname}`);
+    return route.abort();
+  });
 }
 
 async function doStep(page, step) {
@@ -127,7 +143,7 @@ async function runAxe(page, axe) {
 
 const brief = (items) => ({ total: items.length, items: items.slice(0, MAX_NODES) });
 
-async function shoot(context, plan, screen, file, axe) {
+async function shoot(context, plan, screen, file, axe, blocked) {
   const page = await context.newPage();
   page.setDefaultTimeout(plan.timeout ?? 15000);
   const consoleErrors = [];
@@ -142,7 +158,7 @@ async function shoot(context, plan, screen, file, axe) {
     await page.waitForTimeout(plan.wait ?? 500);
     const image = await page.screenshot({ path: file });
     const layout = await page.evaluate(measureLayout, { minTarget: plan.minTarget, max: MAX_NODES });
-    return { image, ...layout, ...(await runAxe(page, axe)), consoleErrors: brief(consoleErrors), failedRequests: brief(failedRequests) };
+    return { image, url: page.url().split('?')[0], ...layout, ...(await runAxe(page, axe)), consoleErrors: brief(consoleErrors), failedRequests: brief(failedRequests), blocked: plan.readonly ? brief(blocked.splice(0)) : null };
   } finally {
     await page.close();
   }
@@ -161,11 +177,13 @@ export async function collect(plan, out, tools) {
     for (const viewport of plan.viewports ?? ['1440x900']) {
       const [width, height] = viewport.split('x').map(Number);
       for (const theme of plan.themes ?? ['light', 'dark']) {
-        const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, hasTouch: Boolean(plan.minTarget), storageState: plan.storage });
+        const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, hasTouch: Boolean(plan.minTarget), storageState: plan.storage, serviceWorkers: plan.readonly ? 'block' : 'allow' });
+        const blocked = [];
+        if (plan.readonly) await blockWrites(context, plan.allow ?? [], blocked);
         for (const screen of plan.screens) {
           const file = `${screen.name}__${viewport}__${theme}.png`;
           try {
-            const { image, ...shot } = await shoot(context, plan, screen, path.join(out, file), tools.axe);
+            const { image, ...shot } = await shoot(context, plan, screen, path.join(out, file), tools.axe, blocked);
             shots.push({ file, screen: screen.name, viewport, theme, ...shot });
             const key = `${screen.name} ${viewport}`;
             if (images.get(key)?.equals(image)) sameThemes.push(key);
@@ -174,6 +192,7 @@ export async function collect(plan, out, tools) {
             failed.push({ file, error: String(e).split('\n')[0] });
           }
         }
+        if (plan.storage) await context.storageState({ path: plan.storage });
         await context.close();
       }
     }

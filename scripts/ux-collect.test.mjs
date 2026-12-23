@@ -28,6 +28,8 @@ test('план: повтор имени, путь в имени, тема и р�
   assert.throws(() => checkPlan(plan({ viewports: ['1440'] })), /размер/);
   assert.throws(() => checkPlan(plan({ themes: ['blue'] })), /тема/);
   assert.throws(() => checkPlan(plan({ minTarget: '44px' })), /minTarget/);
+  assert.throws(() => checkPlan(plan({ readonly: 'да' })), /readonly/);
+  assert.throws(() => checkPlan(plan({ readonly: true, allow: ['*'] })), /allow/);
   assert.throws(() => checkPlan(plan({ screens: [{ name: 'a', steps: [{ tap: 'x' }] }] })), /шаг/);
 });
 
@@ -123,4 +125,28 @@ test('ответ 500 — экран не снят; папка с прежним�
   assert.equal(r.shots.length, 0);
   assert.match(r.failed[0].error, /500/);
   await assert.rejects(collect(p, out, tools), /уже есть замеры/);
+});
+
+test('readonly: запись не доходит до сервера, кроме allow; вход сохраняется обратно', browser, async () => {
+  const got = [];
+  const html = `<!doctype html><title>т</title><button id="b">Записать</button><form method="post" action="/form"><button id="f">Форма</button></form><form method="post" action="/tab" target="_blank"><button id="t">Вкладка</button></form><script>
+    localStorage.token = (localStorage.token || '') + '+';
+    b.onclick = async () => { navigator.sendBeacon('/beacon', 'x'); for (const [m, u] of [['POST', '/post'], ['DELETE', '/del'], ['POST', '/refresh/x'], ['POST', '/refresh?a=1'], ['GET', '/get']]) await fetch(u, { method: m }).catch(() => {}); t.click(); f.click(); document.title = 'ok'; };
+  </script>`;
+  const server = http.createServer((req, res) => {
+    got.push(`${req.method} ${req.url}`);
+    res.writeHead(200, { 'content-type': 'text/html' }).end(html);
+  }).listen(0);
+  after(() => server.close());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ux-collect-'));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = `http://localhost:${server.address().port}`;
+  const storage = path.join(dir, 'state.json');
+  fs.writeFileSync(storage, JSON.stringify({ cookies: [], origins: [{ origin: base, localStorage: [{ name: 'token', value: 'вход' }] }] }));
+  const p = { base, storage, readonly: true, allow: ['/refresh'], viewports: ['800x600'], themes: ['light'], wait: 700, screens: [{ name: 'a', steps: [{ click: '#b' }] }] };
+  const { shots } = await collect(p, path.join(dir, 'out'), tools);
+  assert.deepEqual(got.filter((r) => !r.startsWith('GET')), ['POST /refresh?a=1']);
+  assert.ok(got.includes('GET /get'));
+  assert.deepEqual(shots[0].blocked.items.sort(), ['DELETE /del', 'POST /beacon', 'POST /form', 'POST /post', 'POST /refresh/x', 'POST /tab']);
+  assert.equal(JSON.parse(fs.readFileSync(storage, 'utf8')).origins[0].localStorage[0].value, 'вход+');
 });
