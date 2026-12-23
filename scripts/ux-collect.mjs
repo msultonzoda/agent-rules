@@ -11,9 +11,12 @@
  * Снимаются все сочетания экранов, размеров и тем плана; другой набор или другая роль — отдельный план и отдельная папка.
  * minTarget — норма цели нажатия, задаётся в плане для телефона и планшета и включает касание; минимум WCAG 24 px проверяет axe всегда.
  * storage — сохранённый вход Playwright (storageState); после прогона файл обновляется, чтобы продлённый сеанс не пропал.
+ *   Продукт стёр часть входа (вышел из системы) — файл остаётся прежним, итог об этом предупреждает.
  *   Войти один раз: npx playwright open --save-storage=<файл> <адрес>. Это ключ от системы: лежит вне git.
- * readonly: true — на сервер уходят только GET, HEAD и OPTIONS; остальное обрывается и попадает в blocked.
- *   allow — точные пути, которым запись разрешена, например продление сеанса: ["/api/v1/auth/refresh"]. Обязателен на боевом контуре.
+ * readonly: true — запись обрывается и попадает в blocked: всё, кроме GET, HEAD и OPTIONS, и WebSocket страницы. Обязателен на боевом контуре.
+ *   Чтобы запись не ушла мимо, в странице отключены SharedWorker, fetchLater, window.open и события ухода (pagehide, beforeunload и другие).
+ *   Не обрывается: WebSocket внутри Worker, GET с последствиями, перенаправление 307/308 с адреса из allow — такие места найти в коде продукта до запуска.
+ *   allow — точные пути на хосте base, которым запись разрешена, например продление сеанса: ["/api/v1/auth/refresh"].
  * Playwright и axe-core берутся из проекта, иначе из пакетов npx. Браузер — встроенный Chromium, не системный Chrome.
  * Итог: PNG в исходном масштабе и metrics.json; в списках total — сколько всего, items — первые 20. Коды выхода: 0 — всё снято; 1 — есть неснятые экраны; 2 — ошибка плана или запуска.
  */
@@ -52,24 +55,47 @@ export function checkPlan(plan) {
     need(/^[\p{L}\d_-]+$/u.test(s.name ?? ''), `имя экрана «${s.name}»: буквы, цифры, - и _`);
     need(!names.has(s.name.toLowerCase()), `имя экрана «${s.name}» повторяется`);
     names.add(s.name.toLowerCase());
+    const [url, base] = [new URL(s.path ?? '', plan.base), new URL(plan.base)];
+    need(url.protocol === base.protocol && url.host === base.host, `экран «${s.name}» ведёт на другой адрес: ${url.host || url.protocol}`);
     for (const step of s.steps ?? []) need(Object.keys(step).length === 1 && STEPS.includes(Object.keys(step)[0]), `шаг ${JSON.stringify(step)}: ${STEPS.join(', ')}`);
   }
   for (const v of plan.viewports ?? []) need(/^\d+x\d+$/.test(v), `размер «${v}»: ШИРИНАxВЫСОТА`);
   need(plan.minTarget === undefined || plan.minTarget > 0, 'minTarget — число пикселей больше нуля');
   need([undefined, true, false].includes(plan.readonly), 'readonly — true или false');
+  need(plan.readonly || !plan.allow, 'allow работает только вместе с readonly: true');
   need((plan.allow ?? []).every((p) => /^\/[^*?]+$/.test(p)), 'allow — точные пути от корня, без * и ?');
   for (const t of plan.themes ?? []) need(['light', 'dark'].includes(t), `тема «${t}»: light или dark`);
 }
 
-/** Запись обрывается до отправки, в том числе из новых вкладок; разрешены чтение и точные пути из allow. */
-async function blockWrites(context, allow, blocked) {
+/** context.route не видит запись при закрытии страницы, из SharedWorker и нового окна, поэтому эти пути закрыты в самой странице. */
+async function blockWrites(context, { base, allow = [] }, blocked) {
   await context.route('**/*', (route) => {
     const request = route.request();
-    const { pathname } = new URL(request.url());
-    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method()) || allow.includes(pathname)) return route.continue();
+    const { origin, pathname } = new URL(request.url());
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method()) || (origin === new URL(base).origin && allow.includes(pathname))) return route.continue();
     blocked.push(`${request.method()} ${pathname}`);
     return route.abort();
   });
+  await context.routeWebSocket(/.*/, (ws) => {
+    blocked.push(`WebSocket ${new URL(ws.url()).pathname}`);
+    return ws.close();
+  });
+  await context.addInitScript(() => {
+    delete window.SharedWorker;
+    delete window.fetchLater;
+    window.open = () => null;
+    for (const type of ['pagehide', 'visibilitychange', 'beforeunload', 'unload']) window.addEventListener(type, (e) => e.stopImmediatePropagation(), true);
+  });
+}
+
+/** Вход обновляется, только если в нём осталось всё прежнее: иначе прогон стёр бы ещё действующий сеанс. */
+async function saveStorage(context, file) {
+  const keys = (s) => [...s.cookies.map((c) => `${c.domain} ${c.name}`), ...s.origins.flatMap((o) => o.localStorage.map((i) => `${o.origin} ${i.name}`))];
+  const state = await context.storageState();
+  const now = new Set(keys(state));
+  const complete = keys(JSON.parse(fs.readFileSync(file, 'utf8'))).every((k) => now.has(k));
+  if (complete) fs.writeFileSync(file, JSON.stringify(state));
+  return complete;
 }
 
 async function doStep(page, step) {
@@ -173,6 +199,7 @@ export async function collect(plan, out, tools) {
   const failed = [];
   const images = new Map();
   const sameThemes = [];
+  let storageKept = false;
   const browser = await tools.chromium.launch({ headless: true });
   try {
     for (const viewport of plan.viewports ?? ['1440x900']) {
@@ -180,7 +207,7 @@ export async function collect(plan, out, tools) {
       for (const theme of plan.themes ?? ['light', 'dark']) {
         const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, hasTouch: Boolean(plan.minTarget), storageState: plan.storage, serviceWorkers: plan.readonly ? 'block' : 'allow' });
         const blocked = [];
-        if (plan.readonly) await blockWrites(context, plan.allow ?? [], blocked);
+        if (plan.readonly) await blockWrites(context, plan, blocked);
         for (const screen of plan.screens) {
           const file = `${screen.name}__${viewport}__${theme}.png`;
           try {
@@ -190,27 +217,28 @@ export async function collect(plan, out, tools) {
             if (images.get(key)?.equals(image)) sameThemes.push(key);
             images.set(key, image);
           } catch (e) {
-            failed.push({ file, error: String(e).split('\n')[0] });
+            failed.push({ file, error: String(e).split('\n')[0], blocked: brief(blocked.splice(0)) });
           }
         }
-        if (plan.storage) await context.storageState({ path: plan.storage });
+        if (plan.storage && !(await saveStorage(context, plan.storage))) storageKept = true;
         await context.close();
       }
     }
   } finally {
     await browser.close();
   }
-  const result = { failed, sameThemes, shots };
+  const result = { failed, sameThemes, storageKept, shots };
   fs.writeFileSync(path.join(out, 'metrics.json'), JSON.stringify(result, null, 1));
   return result;
 }
 
 async function main([planFile, flag, out]) {
   if (!planFile || flag !== '--out' || !out) throw new Error('запуск: ux-collect <план.json> --out <папка>');
-  const { shots, failed, sameThemes } = await collect(JSON.parse(fs.readFileSync(planFile, 'utf8')), out, loadTools());
+  const { shots, failed, sameThemes, storageKept } = await collect(JSON.parse(fs.readFileSync(planFile, 'utf8')), out, loadTools());
   console.log(`ux-collect: снято ${shots.length}, не снято ${failed.length}; замеры — ${path.join(out, 'metrics.json')}`);
   for (const f of failed) console.log(`  не снято ${f.file}: ${f.error}`);
   if (sameThemes.length) console.log(`  темы выглядят одинаково, проверьте переключение: ${sameThemes.join('; ')}`);
+  if (storageKept) console.log('  продукт стёр часть входа: файл storage оставлен прежним, проверьте, не вышел ли он из системы');
   return failed.length ? 1 : 0;
 }
 

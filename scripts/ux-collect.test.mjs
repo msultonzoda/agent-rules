@@ -30,6 +30,8 @@ test('план: повтор имени, путь в имени, тема и р�
   assert.throws(() => checkPlan(plan({ minTarget: '44px' })), /minTarget/);
   assert.throws(() => checkPlan(plan({ readonly: 'да' })), /readonly/);
   assert.throws(() => checkPlan(plan({ readonly: true, allow: ['*'] })), /allow/);
+  assert.throws(() => checkPlan(plan({ allow: ['/refresh'] })), /allow/, 'allow без readonly выглядит защитой, которой нет');
+  for (const path of ['https://example.org/', '//example.org/', 'file:///state.json']) assert.throws(() => checkPlan(plan({ screens: [{ name: 'a', path }] })), /другой адрес/);
   assert.throws(() => checkPlan(plan({ screens: [{ name: 'a', steps: [{ tap: 'x' }] }] })), /шаг/);
 });
 
@@ -150,4 +152,53 @@ test('readonly: запись не доходит до сервера, кроме
   assert.ok(got.includes('GET /get'));
   assert.deepEqual(shots[0].blocked.items.sort(), ['DELETE /del', 'POST /beacon', 'POST /form', 'POST /post', 'POST /refresh/x', 'POST /tab']);
   assert.equal(JSON.parse(fs.readFileSync(storage, 'utf8')).origins[0].localStorage[0].value, 'вход+');
+});
+
+test('readonly: запись при закрытии, из SharedWorker, нового окна и WebSocket не уходит; упавший экран называет оборванное', browser, async () => {
+  const got = [];
+  const html = `<!doctype html><title>т</title><button id="b">Б</button><script>
+    addEventListener('pagehide', () => fetch('/hide', { method: 'POST', keepalive: true }));
+    document.addEventListener('visibilitychange', () => navigator.sendBeacon('/visibility', 'x'));
+    try { new WebSocket('ws://' + location.host + '/ws'); } catch {}
+    try { new SharedWorker('/worker.js'); } catch {}
+    b.onclick = () => { fetch('/click', { method: 'POST' }).catch(() => {}); const w = window.open('about:blank'); if (w) w.fetch(location.origin + '/popup', { method: 'POST' }); };
+  </script>`;
+  const server = http.createServer((req, res) => {
+    got.push(`${req.method} ${req.url}`);
+    const js = req.url === '/worker.js';
+    res.writeHead(200, { 'content-type': js ? 'text/javascript' : 'text/html' }).end(js ? "fetch('/shared', { method: 'POST' })" : html);
+  });
+  server.on('upgrade', (req, socket) => socket.end(got.push(`UPGRADE ${req.url}`) && ''));
+  server.listen(0);
+  after(() => server.close());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ux-collect-'));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = `http://localhost:${server.address().port}/`;
+  const steps = [{ click: '#b' }];
+  const run = (name, extra) => collect({ base, viewports: ['800x600'], themes: ['light'], wait: 500, timeout: 1500, screens: [{ name: 'a', steps }, { name: 'сбой', steps: [...steps, { wait: '#нет' }] }], ...extra }, path.join(dir, name), tools);
+  const writes = () => got.filter((r) => !r.startsWith('GET')).sort();
+
+  const r = await run('ro', { readonly: true });
+  await new Promise((done) => setTimeout(done, 500));
+  assert.deepEqual(writes(), []);
+  assert.deepEqual(r.shots[0].blocked.items.sort(), ['POST /click', 'WebSocket /ws']);
+  assert.deepEqual(r.failed[0].blocked.items.sort(), ['POST /click', 'WebSocket /ws']);
+
+  await run('rw', {});
+  await new Promise((done) => setTimeout(done, 500));
+  for (const w of ['POST /hide', 'POST /shared', 'POST /popup', 'UPGRADE /ws']) assert.ok(writes().includes(w), `без readonly ${w} должен доходить, иначе проверка пустая: ${writes()}`);
+});
+
+test('вход, который продукт стёр, остаётся в файле прежним', browser, async () => {
+  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>т</title><script>localStorage.clear()</script>')).listen(0);
+  after(() => server.close());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ux-collect-'));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = `http://localhost:${server.address().port}`;
+  const storage = path.join(dir, 'state.json');
+  const saved = JSON.stringify({ cookies: [], origins: [{ origin: base, localStorage: [{ name: 'token', value: 'вход' }] }] });
+  fs.writeFileSync(storage, saved);
+  const r = await collect({ base, storage, viewports: ['800x600'], themes: ['light'], wait: 0, screens: [{ name: 'a' }] }, path.join(dir, 'out'), tools);
+  assert.equal(r.storageKept, true);
+  assert.equal(fs.readFileSync(storage, 'utf8'), saved);
 });
