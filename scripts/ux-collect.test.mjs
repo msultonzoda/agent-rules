@@ -28,6 +28,10 @@ test('план: повтор имени, путь в имени, тема и р�
   assert.throws(() => checkPlan(plan({ viewports: ['1440'] })), /размер/);
   assert.throws(() => checkPlan(plan({ themes: ['blue'] })), /тема/);
   assert.throws(() => checkPlan(plan({ minTarget: '44px' })), /minTarget/);
+  assert.throws(() => checkPlan(plan({ readonly: 'да' })), /readonly/);
+  assert.throws(() => checkPlan(plan({ readonly: true, allow: ['*'] })), /allow/);
+  assert.throws(() => checkPlan(plan({ allow: ['/refresh'] })), /allow/, 'allow без readonly выглядит защитой, которой нет');
+  for (const path of ['https://example.org/', '//example.org/', 'file:///state.json']) assert.throws(() => checkPlan(plan({ screens: [{ name: 'a', path }] })), /другой адрес/);
   assert.throws(() => checkPlan(plan({ screens: [{ name: 'a', steps: [{ tap: 'x' }] }] })), /шаг/);
 });
 
@@ -76,8 +80,9 @@ test('шаги, цель нажатия, обрезка, прокрутка ст
       <p id="cut" style="width:40px;overflow:hidden;white-space:nowrap">Очень длинная подпись</p>
       <button id="nested" style="width:60px;height:50px;overflow:hidden;white-space:nowrap"><span>Длинная подпись внутри</span></button>
       <div id="tall" style="height:20px;overflow:hidden">один<br>два<br>три</div><span style="position:absolute;width:1px;height:1px;overflow:hidden">для диктора</span>
-      <div id="scroll" style="height:20px;overflow:auto">один<br>два<br>три</div><div style="width:900px;height:1px"></div>` },
-    { minTarget: 44, viewports: ['390x700'], screens: [{ name: 'menu', path: 'a.html', steps: [{ click: '#open' }, { wait: '#small' }] }] },
+      <div id="scroll" style="height:20px;overflow:auto">один<br>два<br>три</div><div style="width:900px;height:1px"></div>
+      <p id="load">Загрузка</p><script>setTimeout(() => load.remove(), 300)</script>` },
+    { minTarget: 44, viewports: ['390x700'], screens: [{ name: 'menu', path: 'a.html', steps: [{ click: '#open' }, { wait: '#small' }, { gone: '#load' }] }] },
   );
   assert.deepEqual(shots[0].smallTargets, { total: 1, items: [{ target: '#small', name: '×', width: 30, height: 30 }] });
   assert.deepEqual(shots[0].clipped.items.map((t) => t.target), ['#cut', '#nested', '#tall', '#tall']);
@@ -123,4 +128,78 @@ test('ответ 500 — экран не снят; папка с прежним�
   assert.equal(r.shots.length, 0);
   assert.match(r.failed[0].error, /500/);
   await assert.rejects(collect(p, out, tools), /уже есть замеры/);
+});
+
+test('readonly: запись не доходит до сервера, кроме allow; вход сохраняется обратно', browser, async () => {
+  const got = [];
+  const html = `<!doctype html><title>т</title><button id="b">Записать</button><form method="post" action="/form"><button id="f">Форма</button></form><form method="post" action="/tab" target="_blank"><button id="t">Вкладка</button></form><script>
+    localStorage.token = (localStorage.token || '') + '+';
+    b.onclick = async () => { navigator.sendBeacon('/beacon', 'x'); for (const [m, u] of [['POST', '/post'], ['DELETE', '/del'], ['POST', '/refresh/x'], ['POST', '/refresh?a=1'], ['GET', '/get']]) await fetch(u, { method: m }).catch(() => {}); t.click(); f.click(); document.title = 'ok'; };
+  </script>`;
+  const server = http.createServer((req, res) => {
+    got.push(`${req.method} ${req.url}`);
+    res.writeHead(200, { 'content-type': 'text/html' }).end(html);
+  }).listen(0);
+  after(() => server.close());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ux-collect-'));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = `http://localhost:${server.address().port}`;
+  const storage = path.join(dir, 'state.json');
+  fs.writeFileSync(storage, JSON.stringify({ cookies: [], origins: [{ origin: base, localStorage: [{ name: 'token', value: 'вход' }] }] }));
+  const p = { base, storage, readonly: true, allow: ['/refresh'], viewports: ['800x600'], themes: ['light'], wait: 700, screens: [{ name: 'a', steps: [{ click: '#b' }] }] };
+  const { shots } = await collect(p, path.join(dir, 'out'), tools);
+  assert.deepEqual(got.filter((r) => !r.startsWith('GET')), ['POST /refresh?a=1']);
+  assert.ok(got.includes('GET /get'));
+  assert.deepEqual(shots[0].blocked.items.sort(), ['DELETE /del', 'POST /beacon', 'POST /form', 'POST /post', 'POST /refresh/x', 'POST /tab']);
+  assert.equal(JSON.parse(fs.readFileSync(storage, 'utf8')).origins[0].localStorage[0].value, 'вход+');
+});
+
+test('readonly: запись при закрытии, из SharedWorker, нового окна и WebSocket не уходит; упавший экран называет оборванное', browser, async () => {
+  const got = [];
+  const html = `<!doctype html><title>т</title><button id="b">Б</button><script>
+    addEventListener('pagehide', () => fetch('/hide', { method: 'POST', keepalive: true }));
+    document.addEventListener('visibilitychange', () => navigator.sendBeacon('/visibility', 'x'));
+    try { new WebSocket('ws://' + location.host + '/ws'); } catch {}
+    try { new SharedWorker('/worker.js'); } catch {}
+    b.onclick = () => { fetch('/click', { method: 'POST' }).catch(() => {}); const w = window.open('about:blank'); if (w) w.fetch(location.origin + '/popup', { method: 'POST' }); };
+  </script>`;
+  const server = http.createServer((req, res) => {
+    got.push(`${req.method} ${req.url}`);
+    const js = req.url === '/worker.js';
+    res.writeHead(200, { 'content-type': js ? 'text/javascript' : 'text/html' }).end(js ? "fetch('/shared', { method: 'POST' })" : html);
+  });
+  server.on('upgrade', (req, socket) => socket.end(got.push(`UPGRADE ${req.url}`) && ''));
+  server.listen(0);
+  after(() => server.close());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ux-collect-'));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = `http://localhost:${server.address().port}/`;
+  const steps = [{ click: '#b' }];
+  const run = (name, extra) => collect({ base, viewports: ['800x600'], themes: ['light'], wait: 500, timeout: 1500, screens: [{ name: 'a', steps }, { name: 'сбой', steps: [...steps, { wait: '#нет' }] }], ...extra }, path.join(dir, name), tools);
+  const writes = () => got.filter((r) => !r.startsWith('GET')).sort();
+
+  const r = await run('ro', { readonly: true });
+  await new Promise((done) => setTimeout(done, 500));
+  assert.deepEqual(writes(), []);
+  assert.deepEqual(r.shots[0].blocked.items.sort(), ['POST /click', 'WebSocket /ws']);
+  assert.deepEqual(r.failed[0].blocked.items.sort(), ['POST /click', 'WebSocket /ws']);
+
+  await run('rw', {});
+  await new Promise((done) => setTimeout(done, 500));
+  for (const w of ['POST /hide', 'POST /shared', 'POST /popup', 'UPGRADE /ws']) assert.ok(writes().includes(w), `без readonly ${w} должен доходить, иначе проверка пустая: ${writes()}`);
+});
+
+test('стёртое продуктом возвращается в файл входа, продлённое сохраняется', browser, async () => {
+  const server = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>т</title><script>localStorage.removeItem("token"); localStorage.refresh = "new"</script>')).listen(0);
+  after(() => server.close());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ux-collect-'));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = `http://localhost:${server.address().port}`;
+  const storage = path.join(dir, 'state.json');
+  const saved = JSON.stringify({ cookies: [], origins: [{ origin: base, localStorage: [{ name: 'token', value: 'вход' }, { name: 'refresh', value: 'старый' }] }] });
+  fs.writeFileSync(storage, saved);
+  const r = await collect({ base, storage, viewports: ['800x600'], themes: ['light'], wait: 0, screens: [{ name: 'a' }] }, path.join(dir, 'out'), tools);
+  assert.equal(r.storageRestored, true);
+  const kept = Object.fromEntries(JSON.parse(fs.readFileSync(storage, 'utf8')).origins[0].localStorage.map((i) => [i.name, i.value]));
+  assert.deepEqual(kept, { token: 'вход', refresh: 'new' });
 });
