@@ -92,7 +92,7 @@ test('шаги, цель нажатия, обрезка, прокрутка ст
   assert.equal(plain.shots[0].smallTargets, null, 'не мерили — не ноль');
 });
 
-test('вложенные углы: рамка считается, верный угол, таблетка, свой радиус вдали и обрезка подложкой — не ошибка', browser, async () => {
+test('вложенные углы: рамка считается, верный угол, таблетка, свой радиус вдали, обрезка подложкой и невидимый угол — не ошибка', browser, async () => {
   const card = (id, style, inner) => `<div style="width:200px;height:100px;margin:9px;box-sizing:border-box;background:#ccc;border-radius:12px;${style}"><div id="${id}" style="height:100%;background:#fff;${inner}"></div></div>`;
   const { shots } = await run({
     'a.html': card('same', 'padding:4px', 'border-radius:12px')
@@ -103,12 +103,18 @@ test('вложенные углы: рамка считается, верный �
       + card('circle', 'padding:4px', 'width:92px;border-radius:50%')
       + card('far', 'padding:24px', 'border-radius:12px')
       + card('clip', 'overflow:hidden', '')
-      + card('sharp', 'padding:4px', ''),
+      + card('sharp', 'padding:4px', '')
+      + card('clipBorder', 'overflow:hidden;border:1px solid #000', '')
+      + card('same2', 'padding:4px;background:#fff', '')
+      + card('badge', '', 'position:relative;top:-4px;left:-4px;width:24px;height:24px')
+      + '<div style="width:200px;padding:4px;background:#ccc;border-radius:12px"><img id="photo" alt="" src="data:," style="display:block;width:100%;height:60px;border-radius:12px"></div>'
+      + '<div style="width:200px;padding:4px;background:#ccc;border-radius:12px"><div style="overflow:hidden;border-radius:8px"><div id="wrapped" style="height:60px;background:#fff"></div></div></div>',
   });
   assert.deepEqual(shots[0].corners.items, [
     { target: '#same', outer: 12, gap: 4, inner: 12, expected: 8 },
     { target: '#border', outer: 12, gap: 5, inner: 8, expected: 7 },
     { target: '#sharp', outer: 12, gap: 4, inner: 0, expected: 8 },
+    { target: '#photo', outer: 12, gap: 4, inner: 12, expected: 8 },
   ]);
 });
 

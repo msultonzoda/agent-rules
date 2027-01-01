@@ -176,27 +176,30 @@ function measureCorners(max) {
   const css = (e) => (e.id ? `#${e.id}` : e.tagName.toLowerCase() + [...e.classList].slice(0, 2).map((c) => `.${c}`).join(''));
   const SIDES = [['Left', 'Top'], ['Right', 'Top'], ['Left', 'Bottom'], ['Right', 'Bottom']];
   const clear = (color) => color === 'transparent' || /^rgba\(.*, 0\)$/.test(color);
-  // видимая плашка: есть заливка или рамка; у прозрачного блока угла не видно
+  // плашка: заливка, рамка, картинка или обрезка содержимого; у прозрачного блока угла не видно
   const shape = (e) => {
     const s = getComputedStyle(e);
     const box = e.getBoundingClientRect();
     if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || Math.min(box.width, box.height) < 8) return null;
-    const border = parseFloat(s.borderTopWidth) > 0 && !clear(s.borderTopColor);
-    if (!border && clear(s.backgroundColor) && s.backgroundImage === 'none') return null;
+    const edge = parseFloat(s.borderTopWidth);
+    const hides = s.overflowX !== 'visible';
+    const drawn = (edge > 0 && !clear(s.borderTopColor)) || s.boxShadow !== 'none' || s.backgroundImage !== 'none' || e.matches('img, video, canvas, iframe');
+    if (!drawn && !hides && clear(s.backgroundColor)) return null;
     const half = Math.min(box.width, box.height) / 2;
     const radii = SIDES.map(([x, y]) => {
       const value = s[`border${y}${x}Radius`];
       return Math.min(half, value.includes('%') ? (parseFloat(value) / 100) * 2 * half : parseFloat(value));
     });
-    return { box, radii, half, hides: s.overflowX !== 'visible' };
+    return { box, radii, half, hides, edge, drawn, fill: s.backgroundColor };
   };
   const round = (v) => Math.round(v * 10) / 10;
   const check = (e, inner, outer) => {
+    if (!inner.drawn && (clear(inner.fill) || inner.fill === outer.fill)) return null; // свой угол не виден
     for (const [i, [x, y]] of SIDES.entries()) {
-      const [dx, dy] = [x, y].map((side) => Math.abs(inner.box[side.toLowerCase()] - outer.box[side.toLowerCase()]));
+      const [dx, dy] = [x, y].map((side) => (inner.box[side.toLowerCase()] - outer.box[side.toLowerCase()]) * (side === 'Right' || side === 'Bottom' ? -1 : 1));
       const [R, r, gap] = [outer.radii[i], inner.radii[i], Math.min(dx, dy)]; // gap — от края до края, то есть вместе с рамкой
-      // углы не рядом, свой радиус вдали, таблетка или круг, край обрезан самой подложкой
-      if (!R || R >= outer.half - 0.5 || Math.abs(dx - dy) > 2 || gap >= 2 * R || r >= inner.half - 0.5 || (gap < 1 && outer.hides)) continue;
+      // углы не рядом, выступает наружу, свой радиус вдали, таблетка или круг, край обрезан самой подложкой
+      if (!R || R >= outer.half - 0.5 || Math.abs(dx - dy) > 2 || gap < -0.5 || gap >= 2 * R || r >= inner.half - 0.5 || (outer.hides && gap < outer.edge + 1)) continue;
       const expected = Math.max(R - gap, R / 2);
       if (Math.abs(r - expected) >= 1) return { target: css(e), outer: round(R), gap: round(gap), inner: round(r), expected: round(expected) };
     }
