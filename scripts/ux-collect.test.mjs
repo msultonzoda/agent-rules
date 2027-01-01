@@ -108,13 +108,15 @@ test('вложенные углы: рамка считается, верный �
       + card('same2', 'padding:4px;background:#fff', '')
       + card('badge', '', 'position:relative;top:-4px;left:-4px;width:24px;height:24px')
       + '<div style="width:200px;padding:4px;background:#ccc;border-radius:12px"><img id="photo" alt="" src="data:," style="display:block;width:100%;height:60px;border-radius:12px"></div>'
-      + '<div style="width:200px;padding:4px;background:#ccc;border-radius:12px"><div style="overflow:hidden;border-radius:8px"><div id="wrapped" style="height:60px;background:#fff"></div></div></div>',
+      + '<div style="width:200px;padding:4px;background:#ccc;border-radius:12px"><div style="overflow:hidden;border-radius:8px"><div id="wrapped" style="height:60px;background:#fff"></div></div></div>'
+      + '<div style="width:200px;padding:4px;background:#ccc;border-radius:12px"><div style="overflow:auto;height:60px"><div id="scrolled" style="height:60px;background:#fff;border-radius:12px"></div></div></div>',
   });
   assert.deepEqual(shots[0].corners.items, [
     { target: '#same', outer: 12, gap: 4, inner: 12, expected: 8 },
     { target: '#border', outer: 12, gap: 5, inner: 8, expected: 7 },
     { target: '#sharp', outer: 12, gap: 4, inner: 0, expected: 8 },
     { target: '#photo', outer: 12, gap: 4, inner: 12, expected: 8 },
+    { target: '#scrolled', outer: 12, gap: 4, inner: 12, expected: 8 },
   ]);
 });
 

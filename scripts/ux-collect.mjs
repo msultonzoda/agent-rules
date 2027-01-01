@@ -176,7 +176,7 @@ function measureCorners(max) {
   const css = (e) => (e.id ? `#${e.id}` : e.tagName.toLowerCase() + [...e.classList].slice(0, 2).map((c) => `.${c}`).join(''));
   const SIDES = [['Left', 'Top'], ['Right', 'Top'], ['Left', 'Bottom'], ['Right', 'Bottom']];
   const clear = (color) => color === 'transparent' || /^rgba\(.*, 0\)$/.test(color);
-  // плашка: заливка, рамка, картинка или обрезка содержимого; у прозрачного блока угла не видно
+  // плашка: заливка, рамка, картинка или скруглённая обрезка содержимого; у прозрачного блока угла не видно
   const shape = (e) => {
     const s = getComputedStyle(e);
     const box = e.getBoundingClientRect();
@@ -184,12 +184,12 @@ function measureCorners(max) {
     const edge = parseFloat(s.borderTopWidth);
     const hides = s.overflowX !== 'visible';
     const drawn = (edge > 0 && !clear(s.borderTopColor)) || s.boxShadow !== 'none' || s.backgroundImage !== 'none' || e.matches('img, video, canvas, iframe');
-    if (!drawn && !hides && clear(s.backgroundColor)) return null;
     const half = Math.min(box.width, box.height) / 2;
     const radii = SIDES.map(([x, y]) => {
       const value = s[`border${y}${x}Radius`];
       return Math.min(half, value.includes('%') ? (parseFloat(value) / 100) * 2 * half : parseFloat(value));
     });
+    if (!drawn && clear(s.backgroundColor) && !(hides && radii.some((v) => v > 0))) return null;
     return { box, radii, half, hides, edge, drawn, fill: s.backgroundColor };
   };
   const round = (v) => Math.round(v * 10) / 10;
