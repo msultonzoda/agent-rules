@@ -92,6 +92,26 @@ test('шаги, цель нажатия, обрезка, прокрутка ст
   assert.equal(plain.shots[0].smallTargets, null, 'не мерили — не ноль');
 });
 
+test('вложенные углы: рамка считается, верный угол, таблетка, свой радиус вдали и обрезка подложкой — не ошибка', browser, async () => {
+  const card = (id, style, inner) => `<div style="width:200px;height:100px;margin:9px;box-sizing:border-box;background:#ccc;border-radius:12px;${style}"><div id="${id}" style="height:100%;background:#fff;${inner}"></div></div>`;
+  const { shots } = await run({
+    'a.html': card('same', 'padding:4px', 'border-radius:12px')
+      + card('border', 'padding:4px;border:1px solid #000', 'border-radius:8px')
+      + card('ok', 'padding:4px;border:1px solid #000', 'border-radius:7px')
+      + card('half', 'padding:10px', 'border-radius:6px')
+      + card('pill', 'padding:4px', 'border-radius:99px')
+      + card('circle', 'padding:4px', 'width:92px;border-radius:50%')
+      + card('far', 'padding:24px', 'border-radius:12px')
+      + card('clip', 'overflow:hidden', '')
+      + card('sharp', 'padding:4px', ''),
+  });
+  assert.deepEqual(shots[0].corners.items, [
+    { target: '#same', outer: 12, gap: 4, inner: 12, expected: 8 },
+    { target: '#border', outer: 12, gap: 5, inner: 8, expected: 7 },
+    { target: '#sharp', outer: 12, gap: 4, inner: 0, expected: 8 },
+  ]);
+});
+
 test('длинные адреса не перезаписывают друг друга; одинаковые темы отмечены; упавший экран не роняет остальные', browser, async () => {
   const q = 'x'.repeat(80);
   const r = await run({ 'a.html': '<p>один</p>' }, {
