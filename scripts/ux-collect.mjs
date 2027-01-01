@@ -171,6 +171,54 @@ function measureLayout({ minTarget, max }) {
   };
 }
 
+/** Вложенные углы (`code-review` §9): внутренний радиус = внешний − (рамка + отступ), но не меньше половины внешнего. */
+function measureCorners(max) {
+  const css = (e) => (e.id ? `#${e.id}` : e.tagName.toLowerCase() + [...e.classList].slice(0, 2).map((c) => `.${c}`).join(''));
+  const SIDES = [['Left', 'Top'], ['Right', 'Top'], ['Left', 'Bottom'], ['Right', 'Bottom']];
+  const clear = (color) => color === 'transparent' || /^rgba\(.*, 0\)$/.test(color);
+  // плашка: заливка, рамка, картинка или скруглённая обрезка содержимого; у прозрачного блока угла не видно
+  const shape = (e) => {
+    const s = getComputedStyle(e);
+    const box = e.getBoundingClientRect();
+    if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || Math.min(box.width, box.height) < 8) return null;
+    const edge = parseFloat(s.borderTopWidth);
+    const hides = s.overflowX !== 'visible';
+    const drawn = (edge > 0 && !clear(s.borderTopColor)) || s.boxShadow !== 'none' || s.backgroundImage !== 'none' || e.matches('img, video, canvas, iframe');
+    const half = Math.min(box.width, box.height) / 2;
+    const radii = SIDES.map(([x, y]) => {
+      const value = s[`border${y}${x}Radius`];
+      return Math.min(half, value.includes('%') ? (parseFloat(value) / 100) * 2 * half : parseFloat(value));
+    });
+    if (!drawn && clear(s.backgroundColor) && !(hides && radii.some((v) => v > 0))) return null;
+    return { box, radii, half, hides, edge, drawn, fill: s.backgroundColor };
+  };
+  const round = (v) => Math.round(v * 10) / 10;
+  const check = (e, inner, outer) => {
+    if (!inner.drawn && (clear(inner.fill) || inner.fill === outer.fill)) return null; // свой угол не виден
+    for (const [i, [x, y]] of SIDES.entries()) {
+      const [dx, dy] = [x, y].map((side) => (inner.box[side.toLowerCase()] - outer.box[side.toLowerCase()]) * (side === 'Right' || side === 'Bottom' ? -1 : 1));
+      const [R, r, gap] = [outer.radii[i], inner.radii[i], Math.min(dx, dy)]; // gap — от края до края, то есть вместе с рамкой
+      // углы не рядом, выступает наружу, свой радиус вдали, таблетка или круг, край обрезан самой подложкой
+      if (!R || R >= outer.half - 0.5 || Math.abs(dx - dy) > 2 || gap < -0.5 || gap >= 2 * R || r >= inner.half - 0.5 || (outer.hides && gap < outer.edge + 1)) continue;
+      const expected = Math.max(R - gap, R / 2);
+      if (Math.abs(r - expected) >= 1) return { target: css(e), outer: round(R), gap: round(gap), inner: round(r), expected: round(expected) };
+    }
+    return null;
+  };
+  const shapes = new Map();
+  const found = [];
+  for (const e of document.querySelectorAll('body *')) {
+    const inner = shape(e);
+    if (!inner) continue;
+    shapes.set(e, inner);
+    let parent = e.parentElement;
+    while (parent && !shapes.has(parent)) parent = parent.parentElement;
+    const bad = parent && check(e, inner, shapes.get(parent));
+    if (bad) found.push(bad);
+  }
+  return { total: found.length, items: found.slice(0, max) };
+}
+
 async function runAxe(page, axe) {
   // evaluate, а не тег script: боевая CSP страницы его не блокирует
   for (const frame of page.frames()) await frame.evaluate(axe).catch(() => {}); // фрейм, куда axe не попал, назовёт правило frame-tested
@@ -197,7 +245,8 @@ async function shoot(context, plan, screen, file, axe, blocked) {
     await page.waitForTimeout(plan.wait ?? 500);
     const image = await page.screenshot({ path: file });
     const layout = await page.evaluate(measureLayout, { minTarget: plan.minTarget, max: MAX_NODES });
-    return { image, url: page.url().split('?')[0], ...layout, ...(await runAxe(page, axe)), consoleErrors: brief(consoleErrors), failedRequests: brief(failedRequests), blocked: plan.readonly ? brief(blocked.splice(0)) : null };
+    const corners = await page.evaluate(measureCorners, MAX_NODES);
+    return { image, url: page.url().split('?')[0], ...layout, corners, ...(await runAxe(page, axe)), consoleErrors: brief(consoleErrors), failedRequests: brief(failedRequests), blocked: plan.readonly ? brief(blocked.splice(0)) : null };
   } finally {
     await page.close();
   }
