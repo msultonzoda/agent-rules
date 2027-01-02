@@ -252,6 +252,7 @@ test('--ui: PR с интерфейсом сливается только со с
     `## Приёмка\r\n${UI_ROW}\r\n`,
     '| **Критик UI/UX** | a.png | `APPROVED` |',
     '| Критик UI/UX | не нужен: вид не меняется, переименование | — |',
+    '| Критик UI/UX | не нужен: вид не меняется | |',
   ]) assert.equal(run(body, '*.txt').go(), 0, body);
   assert.equal(run(undefined, 'apps/client').go(), 0, 'файлы PR вне путей интерфейса');
   assert.equal(run(undefined, '*.txt :!b.txt').go(), 0, 'исключённый путь');

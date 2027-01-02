@@ -122,7 +122,7 @@ export function criticApproved(body) {
   const [, shots, verdict] = row;
   const filled = (text) => /[\p{L}\d]/u.test(text) && !/^<[а-яё]/i.test(text); // не прочерк и не заготовка «<причина>»
   const skip = /^не нужен(.*)$/i.exec(shots);
-  return skip ? /^:/.test(skip[1]) && filled(skip[1].slice(1).trim()) && /^[—-]$/.test(verdict) : filled(shots) && verdict === 'APPROVED';
+  return skip ? /^:/.test(skip[1]) && filled(skip[1].slice(1).trim()) && /^[—–-]?$/.test(verdict) : filled(shots) && verdict === 'APPROVED';
 }
 
 export function gate({ pr, dryRun, check, recheck, ui }, deps = realDeps, cwd = process.cwd()) {
