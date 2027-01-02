@@ -237,6 +237,11 @@ test('--ui: PR с интерфейсом сливается только со с
     ['INCOMPLETE', '| Критик UI/UX | a.png | INCOMPLETE |'],
     ['действует последняя строка', `${UI_ROW}\n| Критик UI/UX | a.png | REJECTED |`],
     ['исключение без причины', '| Критик UI/UX | не нужен: | — |'],
+    ['прочерк вместо снимков', '| Критик UI/UX | — | APPROVED |'],
+    ['заготовка снимков', '| Критик UI/UX | <пути к снимкам> | APPROVED |'],
+    ['заготовка причины', '| Критик UI/UX | не нужен: <причина> | — |'],
+    ['не нужен, но вердикт REJECTED', '| Критик UI/UX | не нужен: вид тот же | REJECTED |'],
+    ['строка в комментарии', `<!--\n${UI_ROW}\n-->`],
     ['исключение без причины с вердиктом', '| Критик UI/UX | не нужен | APPROVED |'],
   ]) {
     const r = run(body, '*.txt');
@@ -253,9 +258,25 @@ test('--ui: PR с интерфейсом сливается только со с
   assert.equal(run(undefined, undefined).go(), 0, 'без --ui как раньше');
 });
 
+test('--ui: пути от корня репозитория, вердикт перечитывается после проверки', () => {
+  const s = setup();
+  const sub = path.join(s.work, 'sub');
+  fs.mkdirSync(sub);
+  const opts = { pr: '1', dryRun: true, check: 'x', ui: 'b.txt' };
+  const noRow = fakeGh(s, openPr(s.head)).deps;
+  assert.throws(() => gate(opts, { ...noRow, run: () => 0 }, sub), /Критик UI\/UX/);
+  let body = UI_ROW;
+  const { deps } = fakeGh(s, () => ({ ...openPr(s.head)(), body }));
+  const run = () => { body = '| Критик UI/UX | a.png | REJECTED |'; return 0; };
+  assert.throws(() => gate(opts, { ...deps, run }, s.work), /Критик UI\/UX/);
+});
+
 test('--ui: разбор аргументов', () => {
   assert.deepEqual(parseArgs(['12', '--ui', 'apps/ui *.vue', '--recheck', 'tsc', '--', 'x']),
     { pr: '12', dryRun: false, check: 'x', recheck: 'tsc', ui: 'apps/ui *.vue' });
   assert.throws(() => parseArgs(['12', '--ui', '--', 'x']), (e) => e.code === 2);
+  for (const extra of [['--ui=apps/ui'], ['--ui', 'a', '--ui', 'b'], ['--iu', 'a'], ['13']]) {
+    assert.throws(() => parseArgs(['12', ...extra, '--', 'x']), (e) => e.code === 2, extra.join(' '));
+  }
   assert.throws(() => parseArgs(['12', '--ui', ' ', '--', 'x']), (e) => e.code === 2);
 });

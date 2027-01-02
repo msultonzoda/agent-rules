@@ -56,8 +56,8 @@ export function parseArgs(argv) {
   };
   const recheck = option('--recheck');
   const ui = option('--ui');
-  const pr = head.find((a) => /^#?\d+$/.test(a));
-  if (!pr || !check) throw new GateError(USAGE, 2);
+  const [pr, ...rest] = head.filter((a) => a !== '--dry-run');
+  if (!/^#?\d+$/.test(pr) || rest.length || !check) throw new GateError(USAGE, 2);
   return { pr: pr.replace('#', ''), dryRun: head.includes('--dry-run'), check, ...(recheck && { recheck }), ...(ui && { ui }) };
 }
 
@@ -115,12 +115,14 @@ function assertMainGreen(deps, cwd, main, info) {
 // Строка записи приёмки «| Критик UI/UX | снимки | APPROVED |» или «| Критик UI/UX | не нужен: причина | — |»; действует последняя.
 // shortcut: вердикт не привязан к коммиту, повтор после правок — на принимающем (code-review §7); понадобится — добавить sha в строку.
 export function criticApproved(body) {
-  const row = (body || '').split(/\r?\n/)
+  const row = (body || '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)
     .map((line) => line.split('|').slice(1, -1).map((cell) => cell.replace(/[*`]/g, '').trim()))
     .filter(([name]) => name === 'Критик UI/UX').pop();
   if (!row) return false;
   const [, shots, verdict] = row;
-  return /^не нужен/i.test(shots) ? /^не нужен:\s*\S/i.test(shots) : Boolean(shots) && verdict === 'APPROVED';
+  const filled = (text) => /[\p{L}\d]/u.test(text) && !/^<[а-яё]/i.test(text); // не прочерк и не заготовка «<причина>»
+  const skip = /^не нужен(.*)$/i.exec(shots);
+  return skip ? /^:/.test(skip[1]) && filled(skip[1].slice(1).trim()) && /^[—-]$/.test(verdict) : filled(shots) && verdict === 'APPROVED';
 }
 
 export function gate({ pr, dryRun, check, recheck, ui }, deps = realDeps, cwd = process.cwd()) {
@@ -135,18 +137,22 @@ export function gate({ pr, dryRun, check, recheck, ui }, deps = realDeps, cwd = 
   if (fetched !== info.headRefOid) throw new GateError(`голова PR в GitHub ${info.headRefOid}, после fetch ${fetched}`);
   const base = must(deps.git(['rev-parse', `origin/${main}`], cwd), 'git rev-parse');
   deps.log(`PR ${pr}: голова ${info.headRefOid.slice(0, 9)}, база ${main} ${base.slice(0, 9)}`);
-  if (ui) {
-    const files = must(deps.git(['diff', '--name-only', `${base}...${info.headRefOid}`, '--', ...ui.trim().split(/\s+/)], cwd), 'git diff');
-    if (files && !criticApproved(info.body)) {
+  const assertCritic = (body) => {
+    if (!ui) return;
+    const root = must(deps.git(['rev-parse', '--show-toplevel'], cwd), 'git rev-parse');
+    const files = must(deps.git(['diff', '--name-only', `${base}...${info.headRefOid}`, '--', ...ui.trim().split(/\s+/)], root), 'git diff');
+    if (files && !criticApproved(body)) {
       throw new GateError(`PR меняет интерфейс (${files.split('\n').slice(0, 3).join(', ')}), а в описании нет строки «| Критик UI/UX | <снимки> | APPROVED |» или «| Критик UI/UX | не нужен: <причина> | — |» (code-review §9)`);
     }
-  }
+  };
+  assertCritic(info.body);
   const tree = { pr, head: info.headRefOid, main };
   const code = checkTree(deps, cwd, { ...tree, base, command: check });
   if (code !== 0) throw new GateError(`проверка не прошла (код ${code}), PR не слит`);
 
   const after = prInfo(deps, pr, cwd);
   if (after.headRefOid !== info.headRefOid) throw new GateError(`голова PR сдвинулась во время проверки: ${after.headRefOid}`);
+  assertCritic(after.body);
   // Сдвиг базы: иначе слияние соединит PR с базой, которую проверка не видела (два PR, зелёные по отдельности).
   const names = (args) => new Set(must(deps.git(['diff', '--name-only', '--no-renames', ...args], cwd), 'git diff').split('\n').filter(Boolean));
   const prFiles = names([`${base}...${info.headRefOid}`]);
