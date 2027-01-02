@@ -219,3 +219,43 @@ test('база не основная ветка и черновик — отка
   const draft = fakeGh(s, () => ({ ...openPr(s.head)(), isDraft: true }));
   assert.throws(() => gate({ pr: '1', dryRun: true, check: 'x' }, draft.deps, s.work), /черновик/);
 });
+
+const UI_ROW = '| Критик UI/UX | shots/menu-pressed.png | APPROVED |';
+
+test('--ui: PR с интерфейсом сливается только со строкой критика', () => {
+  const s = setup();
+  const run = (body, ui) => {
+    let ran = false;
+    const { deps } = fakeGh(s, () => ({ ...openPr(s.head)(), body }));
+    const opts = { pr: '1', dryRun: true, check: 'x', ui };
+    return { go: () => gate(opts, { ...deps, run: () => { ran = true; return 0; } }, s.work), ran: () => ran };
+  };
+  for (const [name, body] of [
+    ['нет описания', undefined],
+    ['слово APPROVED не в строке критика', 'Критик UI/UX: APPROVED'],
+    ['нет снимков', '| Критик UI/UX |  | APPROVED |'],
+    ['INCOMPLETE', '| Критик UI/UX | a.png | INCOMPLETE |'],
+    ['действует последняя строка', `${UI_ROW}\n| Критик UI/UX | a.png | REJECTED |`],
+    ['исключение без причины', '| Критик UI/UX | не нужен: | — |'],
+    ['исключение без причины с вердиктом', '| Критик UI/UX | не нужен | APPROVED |'],
+  ]) {
+    const r = run(body, '*.txt');
+    assert.throws(r.go, /Критик UI\/UX/, name);
+    assert.equal(r.ran(), false, `${name}: отказ до долгой проверки`);
+  }
+  for (const body of [
+    `## Приёмка\r\n${UI_ROW}\r\n`,
+    '| **Критик UI/UX** | a.png | `APPROVED` |',
+    '| Критик UI/UX | не нужен: вид не меняется, переименование | — |',
+  ]) assert.equal(run(body, '*.txt').go(), 0, body);
+  assert.equal(run(undefined, 'apps/client').go(), 0, 'файлы PR вне путей интерфейса');
+  assert.equal(run(undefined, '*.txt :!b.txt').go(), 0, 'исключённый путь');
+  assert.equal(run(undefined, undefined).go(), 0, 'без --ui как раньше');
+});
+
+test('--ui: разбор аргументов', () => {
+  assert.deepEqual(parseArgs(['12', '--ui', 'apps/ui *.vue', '--recheck', 'tsc', '--', 'x']),
+    { pr: '12', dryRun: false, check: 'x', recheck: 'tsc', ui: 'apps/ui *.vue' });
+  assert.throws(() => parseArgs(['12', '--ui', '--', 'x']), (e) => e.code === 2);
+  assert.throws(() => parseArgs(['12', '--ui', ' ', '--', 'x']), (e) => e.code === 2);
+});
