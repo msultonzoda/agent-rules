@@ -8,6 +8,7 @@
 | `merge-gate` | Проверка по дереву «PR + свежая база» во временном worktree, затем слияние с `--match-head-commit` | `multi-agent-orchestration` §3.1 |
 | `remote-run` | Задание на стенде: код коммита + команда → журнал, `out/`, код выхода; адрес — из профиля машины | `remote-runner` |
 | `ux-collect` | Снимки экранов по плану и замеры: контраст, имена элементов, цели нажатия, обрезка, вложенные скругления | `ux-audit` |
+| `worktree-clean` | Рабочие копии: какие слиты и чисты, почему остальные нельзя; удаление — с `--apply` | `multi-agent-orchestration` §2 |
 
 ```bash
 npx -y -p github:msultonzoda/agent-rules#<тег> docs-check                 # новые нарушения → код 1
