@@ -32,7 +32,7 @@ export const realDeps = {
 };
 
 export function loadRunner(name, file = process.env.AGENT_RULES_RUNNERS || path.join(os.homedir(), '.agent-rules', 'runners.json')) {
-  if (!fs.existsSync(file)) throw new RunError(`нет профиля стендов ${file} (skills/remote-runner, «Настройка»)`);
+  if (!fs.existsSync(file)) throw new RunError(`нет профиля стендов ${file} (skills/remote-runner/setup.md, «Настройка»)`);
   const r = JSON.parse(fs.readFileSync(file, 'utf8'))[name];
   if (!r || !Array.isArray(r.hosts) || !r.hosts.length || !r.root || !r.start) throw new RunError(`в ${file} нет стенда «${name}» с полями hosts, root, start`);
   return r;
