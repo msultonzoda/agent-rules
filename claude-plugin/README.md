@@ -7,6 +7,9 @@
 | `hooks/block-main-writes.mjs` | В Bash и PowerShell: `commit`, `merge` (кроме `--ff-only`), `cherry-pick`, `revert`, `am` на `main`/`master`; `push` в них, `push --all`/`--mirror`, `branch -f`, `update-ref`; `gh pr merge` и `gh api`, которые сливают PR или пишут в основную ветку (слияние — через `merge-gate`). Каталог и ветка считаются по шагам команды (`cd`, `pushd`, `Set-Location`, `git -C`, `switch`, подоболочки, `bash -c`, `pwsh -Command`). Не трогает `pull`, `reset`, `rebase`, `fetch origin main:main`, пуш тегов, `--abort`/`--continue`. Не разбирает команды из переменных, `eval` и алиасы git | `AGENTS.md` §9 |
 | `hooks/require-model.mjs` | Не даёт запустить подагента или сессию без явной `model` | `multi-agent-orchestration` §5 |
 | `agents/pr-reviewer.md` | Независимый ревьюер с чистым контекстом | `code-review`, `AGENTS.md` §2 п.5 |
+| `agents/implementer.md` | Исполнитель по готовому ТЗ: файлы и командная строка, без браузера и коннекторов | `multi-agent-orchestration` §1 |
+| `agents/ui-critic.md` | Критик UI/UX по снимкам: PR и полнота макета | `code-review` §9–10 |
+| `agents/skeptic.md` | Проверка ТЗ до запуска исполнителя | `writing-plans` |
 | `commands/review-pr.md` | `/agent-rules:review-pr` — ревью ветки или PR | `code-review` |
 | `commands/triage.md` | `/agent-rules:triage` — приёмная: входящее в issues | `writing-plans` |
 | `commands/autonomous.md` | `/agent-rules:autonomous` — автономный режим штаба (по умолчанию) | `multi-agent-orchestration` |
