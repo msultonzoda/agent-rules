@@ -37,4 +37,4 @@
 npx -y -p github:msultonzoda/agent-rules#<тег> docs-check
 ```
 
-Слияние PR: `npx -y -p github:msultonzoda/agent-rules#<тег> merge-gate <N> -- "<команды выше одной строкой>"`. Версия `agent-rules` проекта — `<тег>`, обновляется отдельным PR.
+Слияние PR: `npx -y -p github:msultonzoda/agent-rules#<тег> merge-gate <N> -- "<команды выше одной строкой>"`. Версия `agent-rules` проекта — `<тег>`, обновляется отдельным PR. Есть интерфейс — добавь `--ui "<пути интерфейса>"`: без вердикта критика UI/UX такой PR не сольётся.
