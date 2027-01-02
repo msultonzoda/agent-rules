@@ -7,7 +7,7 @@
 | Путь | Что там |
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | Общие правила. Загружаются в каждую сессию, поэтому короткие |
-| [`scripts/`](scripts/) | Общие проверки, которые проект запускает по тегу через `npx`: `docs-check`, `merge-gate`, `ux-collect` |
+| [`scripts/`](scripts/) | Общие проверки, которые проект запускает по тегу через `npx`: `docs-check`, `merge-gate`, `remote-run`, `ux-collect`, `worktree-clean` |
 | [`skills/`](skills/) | Скиллы: подробности, которые загружаются только по задаче |
 | [`templates/`](templates/) | Каркас документации нового проекта: `AGENTS.md`, `CLAUDE.md`, индексы `docs/README.md` и `docs/adr/README.md` (`docs-adr-README.md`) |
 | [`claude-plugin/`](claude-plugin/) | Плагин Claude Code `agent-rules`: хуки, проверяющие правила, агент `pr-reviewer`, команды приёмной, ревью и автономного режима |
