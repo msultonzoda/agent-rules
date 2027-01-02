@@ -10,6 +10,8 @@
  *   можно    — чисто, работа слита: PR слит с этим же коммитом либо коммит пришёл в основную ветку слиянием;
  *   спросить — чисто, но своих коммитов нет: копия могла быть только что создана. Убирается лишь по названному пути;
  *   нельзя   — причина в строке; --apply такую не тронет.
+ * Ветка, открытая в другой копии, и основная ветка остаются. Копию, только что созданную от уже слитой ветки,
+ * от законченной не отличить: она получит «можно».
  * Ссылки наружу (junction, symlink) снимаются до удаления: git на Windows проходит по ним и стирает цель.
  * Удалённые ветки, контейнеры и каталоги, которых нет в `git worktree list`, скрипт не трогает.
  * Коды выхода: 0 — всё запрошенное сделано; 1 — что-то не убрано; 2 — ошибка запуска.
@@ -66,11 +68,15 @@ function listWorktrees(deps, cwd) {
 }
 
 function dirtyReason(deps, dir) {
-  const r = deps.git(['-c', 'core.quotepath=off', 'status', '--porcelain', '--ignored'], dir);
+  const r = deps.git(['-c', 'core.quotepath=off', 'status', '--porcelain', '--ignored', '--untracked-files=normal'], dir);
   if (r.status !== 0) return `git status не прошёл: ${r.err}`;
   const lines = r.out.split(/\r?\n/).filter(Boolean);
   const changed = lines.filter((l) => !l.startsWith('!!'));
   if (changed.length) return `незакоммиченное: ${changed.length}`;
+  // Правки в таких файлах git status не показывает: метка S — skip-worktree, строчная буква — assume-unchanged.
+  const index = deps.git(['ls-files', '-v'], dir);
+  if (index.status !== 0) return `git ls-files не прошёл: ${index.err}`;
+  if (/^[a-zS] /m.test(index.out)) return 'есть файлы, скрытые от git status (skip-worktree, assume-unchanged)';
   const kept = lines.map((l) => l.slice(3).replace(/^"|"$/g, '').replace(/\/$/, '')).filter((p) => !CACHES.has(path.posix.basename(p)) && !p.endsWith('.tsbuildinfo'));
   return kept.length ? `игнорируемое, но не кэш: ${kept.slice(0, 3).join(', ')}${kept.length > 3 ? ` и ещё ${kept.length - 3}` : ''}` : null;
 }
@@ -96,7 +102,9 @@ export function inspect(deps, cwd) {
   const all = listWorktrees(deps, cwd);
   const here = norm(cwd);
   const mainLine = new Set(must(deps.git(['rev-list', '--first-parent', base], cwd), 'git rev-list').split(/\r?\n/));
-  return all.slice(1).map((w) => {
+  return all.slice(1).map((entry) => {
+    const shared = entry.branch && (`origin/${entry.branch}` === base || all.some((o) => o.dir !== entry.dir && o.branch === entry.branch));
+    const w = { ...entry, keepBranch: !!shared };
     const no = (why) => ({ ...w, state: 'нельзя', why });
     const own = norm(w.dir);
     if (w.prunable || !fs.existsSync(w.dir)) return no('каталога нет: git worktree prune');
@@ -104,8 +112,10 @@ export function inspect(deps, cwd) {
     if (here === own || inside(here, own)) return no('скрипт запущен из неё');
     if (all.some((o) => inside(norm(o.dir), own))) return no('внутри лежит другая рабочая копия');
     if (fs.existsSync(path.join(w.dir, '.gitmodules'))) return no('есть сабмодули');
-    const dirty = dirtyReason(deps, w.dir);
-    return dirty ? no(dirty) : { ...w, ...mergedState(deps, cwd, w, base, mainLine) };
+    // Обход файлов дорогой (секунды на копию с node_modules), поэтому только для слитых.
+    const merged = mergedState(deps, cwd, w, base, mainLine);
+    const dirty = merged.state !== 'нельзя' && dirtyReason(deps, w.dir);
+    return dirty ? no(dirty) : { ...w, ...merged };
   });
 }
 
@@ -127,12 +137,17 @@ export function outerLinks(dir) {
 }
 
 function remove(deps, cwd, w) {
+  // inspect проверял все копии заранее: за это время в копии мог появиться файл или коммит.
+  // shortcut: между этой проверкой и удалением остаются доли секунды; полностью закрыла бы только блокировка самой сессии.
+  const dirty = dirtyReason(deps, w.dir);
+  if (dirty) throw new CleanError(`изменилась во время уборки: ${dirty}`);
+  if (must(deps.git(['rev-parse', 'HEAD'], w.dir), 'git rev-parse') !== w.head) throw new CleanError('изменилась во время уборки: новый коммит');
   for (const link of outerLinks(w.dir)) fs.unlinkSync(link);
   const left = outerLinks(w.dir);
   if (left.length) throw new CleanError(`не снята ссылка ${left[0]}`);
   // --force нужен из-за кэшей и снятых ссылок; чистота и слияние проверены в inspect.
   must(deps.git(['worktree', 'remove', '--force', w.dir], cwd), 'git worktree remove');
-  if (!w.branch) return;
+  if (!w.branch || w.keepBranch) return;
   // Ветка удаляется, только если стоит на проверенном коммите: update-ref сверяет его сам.
   must(deps.git(['update-ref', '-d', `refs/heads/${w.branch}`, w.head], cwd), `ветка ${w.branch}`);
 }

@@ -128,3 +128,51 @@ test('неизвестный путь — код 1, основной катал�
   assert.equal(clean(env.deps, env.work, parseArgs(['--apply', env.work])), 1);
   assert.ok(fs.existsSync(path.join(env.work, '.git')));
 });
+
+test('скрытое от git status удаление останавливает: showUntrackedFiles=no, skip-worktree, assume-unchanged', () => {
+  const env = setup();
+  const w = Object.fromEntries(['untracked', 'skipped', 'assumed'].map((n) => [n, env.add(n)]));
+  Object.keys(w).forEach(env.merge);
+  git(env.work, 'config', 'status.showUntrackedFiles', 'no');
+  fs.writeFileSync(path.join(w.untracked.dir, 'new.txt'), 'x');
+  git(w.skipped.dir, 'update-index', '--skip-worktree', 'skipped.txt');
+  git(w.assumed.dir, 'update-index', '--assume-unchanged', 'assumed.txt');
+  for (const n of ['skipped', 'assumed']) fs.writeFileSync(path.join(w[n].dir, `${n}.txt`), 'своя правка');
+  assert.equal(clean(env.deps, env.work, parseArgs(['--apply', '--all'])), 0);
+  for (const n of Object.keys(w)) {
+    assert.equal(stateOf(env, n).state, 'нельзя', n);
+    assert.ok(fs.existsSync(w[n].dir), n);
+  }
+});
+
+test('появившееся во время уборки не стирается: новый файл и новый коммит', () => {
+  const env = setup();
+  const w = Object.fromEntries(['first', 'late', 'moved'].map((n) => [n, env.add(n)]));
+  Object.keys(w).forEach(env.merge);
+  git(w.moved.dir, 'switch', '-q', '--detach');
+  const deps = { ...env.deps, git: (args, cwd) => {
+    if (args[0] === 'worktree' && args[1] === 'remove' && args.at(-1).endsWith('first')) {
+      fs.writeFileSync(path.join(w.late.dir, 'late.txt'), 'x');
+      git(w.moved.dir, 'commit', '-q', '--allow-empty', '-m', 'new');
+    }
+    return realDeps.git(args, cwd);
+  } };
+  assert.equal(clean(deps, env.work, parseArgs(['--apply', '--all'])), 1);
+  assert.ok(!fs.existsSync(w.first.dir));
+  assert.ok(fs.existsSync(path.join(w.late.dir, 'late.txt')) && fs.existsSync(w.moved.dir));
+});
+
+test('ветка, открытая в другой копии, и основная ветка не удаляются', () => {
+  const env = setup();
+  const w = env.add('dup');
+  env.merge('dup');
+  const second = path.join(env.root, 'second');
+  git(env.work, 'worktree', 'add', '-q', '-f', second, 'dup');
+  assert.equal(clean(env.deps, env.work, parseArgs(['--apply', w.dir])), 0);
+  assert.ok(branches(env).includes('dup'));
+  git(env.work, 'switch', '-q', '-c', 'other');
+  const main = path.join(env.root, 'main-copy');
+  git(env.work, 'worktree', 'add', '-q', main, 'main');
+  assert.equal(clean(env.deps, env.work, parseArgs(['--apply', main])), 0);
+  assert.ok(!fs.existsSync(main) && branches(env).includes('main'));
+});
